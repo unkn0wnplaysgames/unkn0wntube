@@ -1,4 +1,4 @@
--- unkn0wntube upgrade 2: owner/admin tools, bans, reports, avatars,
+-- unkn0wnhub upgrade 2: owner/admin tools, bans, reports, avatars,
 -- categories, favorites, featured videos and a site announcement.
 -- Run after setup.sql (Supabase > SQL Editor > paste > Run).
 

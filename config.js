@@ -1,4 +1,4 @@
-// Supabase project for unkn0wntube. The publishable key is meant to be public:
+// Supabase project for unkn0wnhub. The publishable key is meant to be public:
 // what anyone can do with it is limited by the rules in supabase/setup.sql.
 window.UT_CONFIG = {
   SUPABASE_URL: "https://qmognnfkooykjrwfoqzb.supabase.co",

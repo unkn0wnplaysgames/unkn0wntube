@@ -1,4 +1,4 @@
-"""unkn0wntube - a retro, 2008-style video sharing site.
+"""unkn0wnhub - a retro, 2008-style video sharing site.
 
 Run:  python app.py   (then open http://localhost:5000)
 """
@@ -158,7 +158,7 @@ def check_csrf():
 
 @app.context_processor
 def inject_globals():
-    return {"me": current_user(), "csrf_token": csrf_token, "site_name": "unkn0wntube"}
+    return {"me": current_user(), "csrf_token": csrf_token, "site_name": "unkn0wnhub"}
 
 
 @app.template_filter("ago")
@@ -551,7 +551,7 @@ def signup():
         db().commit()
         session.clear()
         session["uid"] = cur.lastrowid
-        flash(f"Welcome to unkn0wntube, {username}!" + (" You're the site admin." if first else ""))
+        flash(f"Welcome to unkn0wnhub, {username}!" + (" You're the site admin." if first else ""))
         return redirect(url_for("home"))
     return render_template("signup.html", username="")
 
@@ -594,5 +594,5 @@ def too_big(_e):
 
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", "5000"))
-    print(f"unkn0wntube running on http://localhost:{port}")
+    print(f"unkn0wnhub running on http://localhost:{port}")
     app.run(host="0.0.0.0", port=port, debug=os.environ.get("UT_DEBUG") == "1", threaded=True)
