@@ -1,4 +1,4 @@
--- unkn0wnhub database setup for Supabase.
+-- HEVTUBE database setup for Supabase.
 -- Paste this whole file into Supabase > SQL Editor > New query, and click Run.
 -- Safe to run once on a fresh project.
 

@@ -1,4 +1,4 @@
-# unkn0wnhub
+# HEVTUBE
 
 A retro, 2008-style video sharing site. Anyone can sign up, upload videos, rate them with stars, comment, and subscribe to channels.
 
@@ -44,4 +44,4 @@ If you open uploads to everyone, you're responsible for what gets posted. Watch 
 
 [`self-hosted/`](self-hosted/) has an older version of the site as a Python/Flask server with its own database and storage (no Supabase, no 50 MB limit, converts .avi/.mkv with ffmpeg). It needs a server to run on. See the Dockerfile in that folder.
 
-unkn0wnhub is an independent project and isn't affiliated with any other video site.
+HEVTUBE is an independent project and isn't affiliated with any other video site.

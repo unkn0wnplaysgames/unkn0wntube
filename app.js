@@ -1,4 +1,4 @@
-/* unkn0wnhub - static front end (GitHub Pages) backed by Supabase. */
+/* HEVTUBE - static front end (GitHub Pages) backed by Supabase. */
 (function () {
   "use strict";
 
@@ -236,7 +236,7 @@
       (isAdmin() ? link("admin", "#admin", "shield", "Admin Panel") : "") +
       `<hr><div class="side-h">Explore</div>` +
       CATEGORIES.map((c) => `<a href="#browse/recent/1/${enc(c)}" data-cat="${esc(c)}" class="side-link">${icon("tag")}<span>${esc(c)}</span></a>`).join("") +
-      `<hr><div class="side-foot">unkn0wnhub &copy; ${new Date().getFullYear()}</div>`;
+      `<hr><div class="side-foot">HEVTUBE &copy; ${new Date().getFullYear()}</div>`;
     markSidebar();
   }
   function markSidebar() {
@@ -279,8 +279,8 @@
     const subs = need(await sb.from("subscriptions").select("channel_id"));
     const subCount = {}; subs.forEach((s) => subCount[s.channel_id] = (subCount[s.channel_id] || 0) + 1);
     const topCh = need(top).sort((a, b) => (subCount[b.id] || 0) - (subCount[a.id] || 0)).slice(0, 5);
-    const welcome = me ? "" : `<div class="box welcome"><div class="box-h">What is unkn0wnhub?</div>
-      <p>unkn0wnhub is a place to <b>watch</b> and <b>share</b> your videos with the world, old-school style.</p>
+    const welcome = me ? "" : `<div class="box welcome"><div class="box-h">What is HEVTUBE?</div>
+      <p>HEVTUBE is a place to <b>watch</b> and <b>share</b> your videos with the world, old-school style.</p>
       <ul><li>Upload videos in seconds</li><li>Rate, favorite &amp; comment</li><li>Subscribe to channels</li></ul>
       <a href="#signup" class="btn btn-big btn-upload">Sign Up Now!</a>
       <div class="small center">Already a member? <a href="#login">Sign in</a></div></div>`;
@@ -580,7 +580,7 @@
   }
 
   pages.signup = async () => {
-    setContent(`<div class="box form-box"><div class="box-h">Create Your unkn0wnhub Account</div>
+    setContent(`<div class="box form-box"><div class="box-h">Create Your HEVTUBE Account</div>
       <form id="sf"><label>Username</label><input type="text" name="username" maxlength="20" required autofocus>
       <label>Email</label><input type="text" name="email" required>
       <label>Password</label><input type="password" name="password" minlength="6" required>
@@ -599,13 +599,13 @@
       if (error) return err.textContent = error.message;
       if (!data.session) { flash("Almost done! Check your email to confirm your account, then sign in."); return go("#login"); }
       await loadMe(data.session); renderUserbar();
-      flash(`Welcome to unkn0wnhub, ${username}!`, "good");
+      flash(`Welcome to HEVTUBE, ${username}!`, "good");
       go("#home");
     };
   };
 
   pages.login = async () => {
-    setContent(`<div class="box form-box"><div class="box-h">Sign In to unkn0wnhub</div>
+    setContent(`<div class="box form-box"><div class="box-h">Sign In to HEVTUBE</div>
       <form id="lf"><label>Email</label><input type="text" name="email" required autofocus>
       <label>Password</label><input type="password" name="password" required>
       <div class="err" id="err"></div><button class="btn btn-big btn-upload">Sign In</button></form>
@@ -885,11 +885,11 @@
     const page = pages[name];
     if (!page) return notFound();
     const titles = { home: "Watch the Unknown", browse: "Videos", upload: "Upload", login: "Sign In", signup: "Sign Up", account: "My Account", subscriptions: "Subscriptions", admin: "Admin Panel" };
-    document.title = `unkn0wnhub - ${titles[name] || parts[1] || "Watch the Unknown"}`;
+    document.title = `HEVTUBE - ${titles[name] || parts[1] || "Watch the Unknown"}`;
     $content.classList.add("busy");
     try {
       await page(...parts.slice(1));
-      if (name === "watch") { const t = document.querySelector(".watch-title"); if (t) document.title = t.textContent + " - unkn0wnhub"; }
+      if (name === "watch") { const t = document.querySelector(".watch-title"); if (t) document.title = t.textContent + " - HEVTUBE"; }
     } catch (e) {
       console.error(e);
       setContent(`<div class="box errorbox"><h2>Something went wrong</h2><p>${esc(e.message || e)}</p><p><a href="#home">Go back home</a></p></div>`);
@@ -917,7 +917,7 @@
       if (q) go("#search/" + enc(q));
     };
     if (!CFG.SUPABASE_URL || !CFG.SUPABASE_ANON_KEY || !window.supabase) {
-      setContent(`<div class="setup"><h2>unkn0wnhub isn't connected yet</h2>
+      setContent(`<div class="setup"><h2>HEVTUBE isn't connected yet</h2>
         <p>Open <code>config.js</code> and fill in your Supabase project URL and anon key. See the README for setup steps.</p></div>`);
       return;
     }
