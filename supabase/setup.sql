@@ -90,6 +90,14 @@ alter table public.comments enable row level security;
 alter table public.ratings enable row level security;
 alter table public.subscriptions enable row level security;
 
+-- Base access (newer Supabase projects don't grant this automatically).
+grant usage on schema public to anon, authenticated;
+grant select on all tables in schema public to anon, authenticated;
+grant usage on all sequences in schema public to authenticated;
+grant delete on public.videos, public.comments to authenticated;
+grant select, insert, update, delete on public.ratings, public.subscriptions to authenticated;
+grant execute on function public.is_admin() to anon, authenticated;
+
 -- Lock columns down so nobody can edit view counts or make themselves admin.
 revoke insert, update on public.profiles, public.videos, public.comments from anon, authenticated;
 grant update (about) on public.profiles to authenticated;
