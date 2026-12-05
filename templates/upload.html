@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}Upload - {{ site_name }}{% endblock %}
+{% block content %}
+<div class="box form-box wide">
+  <div class="box-h">Video Upload</div>
+  <form method="post" enctype="multipart/form-data" id="upform">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <label>Video File <span class="small">(max {{ max_mb }} MB &middot; {{ allowed|join(', ') }})</span></label>
+    <input type="file" name="video" accept="video/*" required>
+    <label>Title</label>
+    <input type="text" name="title" maxlength="100" required>
+    <label>Description</label>
+    <textarea name="description" rows="5" maxlength="5000"></textarea>
+    <label>Tags <span class="small">(separate with spaces)</span></label>
+    <input type="text" name="tags" maxlength="200">
+    <label>Thumbnail <span class="small">(optional{% if ffmpeg %}, we'll grab one from the video otherwise{% endif %})</span></label>
+    <input type="file" name="thumbnail" accept="image/*">
+    <div class="progress" id="prog" hidden><div id="bar"></div><span id="pct">0%</span></div>
+    <button class="btn btn-big" id="upbtn">Upload Video</button>
+    <p class="small">Only upload videos you made or have the right to share.</p>
+  </form>
+</div>
+<script>
+document.getElementById('upform').addEventListener('submit', function (e) {
+  e.preventDefault();
+  var form = this, xhr = new XMLHttpRequest();
+  document.getElementById('prog').hidden = false;
+  document.getElementById('upbtn').disabled = true;
+  xhr.upload.onprogress = function (ev) {
+    if (!ev.lengthComputable) return;
+    var p = Math.round(ev.loaded / ev.total * 100);
+    document.getElementById('bar').style.width = p + '%';
+    document.getElementById('pct').textContent = p < 100 ? p + '%' : 'Processing...';
+  };
+  xhr.onload = function () {
+    document.open(); document.write(xhr.responseText); document.close();
+    history.replaceState(null, '', xhr.responseURL);
+  };
+  xhr.onerror = function () { alert('Upload failed. Check your connection.'); document.getElementById('upbtn').disabled = false; };
+  xhr.open('POST', form.action || location.href);
+  xhr.send(new FormData(form));
+});
+</script>
+{% endblock %}

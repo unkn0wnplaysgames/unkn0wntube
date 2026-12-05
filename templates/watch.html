@@ -1,0 +1,75 @@
+{% extends "base.html" %}{% from "macros.html" import stars, thumb %}
+{% block title %}{{ v.title }} - {{ site_name }}{% endblock %}
+{% block content %}
+<h1 class="watch-title">{{ v.title }}</h1>
+<div class="cols">
+  <div class="main watch-main">
+    <div class="player">
+      <video controls autoplay preload="metadata" {% if v.thumb %}poster="{{ url_for('media_thumb', name=v.thumb) }}"{% endif %}>
+        <source src="{{ url_for('media_video', name=v.filename) }}">
+        Your browser can't play this video.
+      </video>
+    </div>
+    <div class="actions box">
+      <div class="rate">
+        {% if me %}
+        <form method="post" action="{{ url_for('rate', vid=v.id) }}" class="rate-form">
+          <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+          <span class="label">Rate:</span>
+          {% for i in range(1, 6) %}<button name="stars" value="{{ i }}" class="star-btn {% if (my_rating or 0) >= i %}full{% endif %}" title="{{ i }} star{{ 's' if i > 1 }}">&#9733;</button>{% endfor %}
+        </form>
+        {% else %}<span class="label"><a href="{{ url_for('login', next=request.full_path) }}">Sign in</a> to rate</span>{% endif %}
+        <div class="small">{{ stars(v.rating) }} {{ v.rating_count }} rating{{ '' if v.rating_count == 1 else 's' }}</div>
+      </div>
+      <div class="views">Views: <b>{{ v.views|commas }}</b></div>
+    </div>
+    <div class="box" id="comments">
+      <div class="box-h">Comments &amp; Responses ({{ comments|length }})</div>
+      {% if me %}
+      <form method="post" action="{{ url_for('comment', vid=v.id) }}" class="comment-form">
+        <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+        <textarea name="body" maxlength="500" rows="3" placeholder="Leave a comment..." required></textarea>
+        <button class="btn">Post Comment</button>
+      </form>
+      {% else %}<div class="small"><a href="{{ url_for('login', next=request.full_path) }}">Sign in</a> or <a href="{{ url_for('signup') }}">Sign up</a> to post a comment.</div>{% endif %}
+      {% for c in comments %}
+      <div class="comment">
+        <div class="c-head"><a href="{{ url_for('channel', username=c.username) }}"><b>{{ c.username }}</b></a> <span class="vmeta">({{ c.created|ago }})</span>
+        {% if me and (me.id == c.user_id or me.id == v.user_id or me.is_admin) %}
+          <form method="post" action="{{ url_for('delete_comment', cid=c.id) }}" class="inline right"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="linkbtn small">remove</button></form>
+        {% endif %}</div>
+        <div class="c-body">{{ c.body }}</div>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+  <div class="side">
+    <div class="box uploader">
+      <div><a href="{{ url_for('channel', username=v.username) }}" class="avatar">{{ v.username[0]|upper }}</a>
+        From: <a href="{{ url_for('channel', username=v.username) }}"><b>{{ v.username }}</b></a><br>
+        <span class="vmeta">{{ uploader_count }} videos &middot; {{ subs }} subscribers</span></div>
+      {% if not me or me.id != v.user_id %}
+      <form method="post" action="{{ url_for('subscribe', username=v.username) }}" class="sub-form">
+        <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="next" value="{{ request.full_path }}">
+        <button class="btn {% if not subscribed %}btn-sub{% endif %}">{{ 'Unsubscribe' if subscribed else 'Subscribe' }}</button>
+      </form>
+      {% endif %}
+      <div class="added">Added: {{ v.created|date }}</div>
+      <div class="desc">{{ v.description or 'No description.' }}</div>
+      {% if v.tags %}<div class="tags">Tags: {% for t in v.tags.replace(',', ' ').split() %}<a href="{{ url_for('search', search_query=t) }}">{{ t }}</a> {% endfor %}</div>{% endif %}
+      <div class="urlbox">URL <input readonly value="{{ request.url }}" onclick="this.select()"></div>
+      {% if me and (me.id == v.user_id or me.is_admin) %}
+      <form method="post" action="{{ url_for('delete_video', vid=v.id) }}" onsubmit="return confirm('Delete this video forever?')">
+        <input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="btn btn-danger">Delete Video</button>
+      </form>
+      {% endif %}
+    </div>
+    <div class="box">
+      <div class="box-h">Related Videos</div>
+      {% for r in related %}
+      <div class="mini">{{ thumb(r, 'sm') }}<div><a href="{{ url_for('watch', v=r.id) }}">{{ r.title|truncate(40) }}</a><div class="vmeta">From: {{ r.username }}</div><div class="vmeta">Views: {{ r.views|commas }}</div></div></div>
+      {% else %}<div class="empty">No other videos yet.</div>{% endfor %}
+    </div>
+  </div>
+</div>
+{% endblock %}

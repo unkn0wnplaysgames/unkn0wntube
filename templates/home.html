@@ -1,0 +1,43 @@
+{% extends "base.html" %}{% from "macros.html" import video_cell, thumb %}
+{% block content %}
+<div class="cols">
+  <div class="main">
+    {% if featured %}
+    <div class="box">
+      <div class="box-h">Featured Videos</div>
+      <div class="grid g4">{% for v in featured %}{{ video_cell(v) }}{% endfor %}</div>
+    </div>
+    {% endif %}
+    <div class="box">
+      <div class="box-h">Recently Added <a href="{{ url_for('browse') }}" class="more">see more</a></div>
+      {% if recent %}
+      <div class="grid g4">{% for v in recent %}{{ video_cell(v) }}{% endfor %}</div>
+      {% else %}
+      <div class="empty">No videos yet! <a href="{{ url_for('upload') }}">Be the first to upload one.</a></div>
+      {% endif %}
+    </div>
+  </div>
+  <div class="side">
+    {% if not me %}
+    <div class="box welcome">
+      <div class="box-h">What is {{ site_name }}?</div>
+      <p>{{ site_name }} is a place to <b>watch</b> and <b>share</b> your videos with the world, old-school style.</p>
+      <ul><li>Upload videos in seconds</li><li>Rate &amp; comment</li><li>Subscribe to channels</li></ul>
+      <a href="{{ url_for('signup') }}" class="btn btn-big">Sign Up Now!</a>
+      <div class="small">Already a member? <a href="{{ url_for('login') }}">Sign in</a></div>
+    </div>
+    {% endif %}
+    <div class="box">
+      <div class="box-h">Most Viewed</div>
+      {% for v in popular %}
+      <div class="mini">{{ thumb(v, 'sm') }}<div><a href="{{ url_for('watch', v=v.id) }}">{{ v.title|truncate(40) }}</a><div class="vmeta">{{ v.views|commas }} views</div></div></div>
+      {% else %}<div class="empty">Nothing here yet.</div>{% endfor %}
+    </div>
+    <div class="box stats">
+      <div class="box-h">Site Stats</div>
+      <div><b>{{ stats.videos|commas }}</b> videos</div>
+      <div><b>{{ stats.users|commas }}</b> members</div>
+    </div>
+  </div>
+</div>
+{% endblock %}

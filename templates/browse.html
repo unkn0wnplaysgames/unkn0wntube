@@ -1,0 +1,20 @@
+{% extends "base.html" %}{% from "macros.html" import video_cell %}
+{% block title %}Videos - {{ site_name }}{% endblock %}
+{% block content %}
+<div class="box">
+  <div class="box-h">Videos
+    <span class="sorts">
+      <a href="?sort=recent" class="{% if sort=='recent' %}on{% endif %}">Most Recent</a> |
+      <a href="?sort=views" class="{% if sort=='views' %}on{% endif %}">Most Viewed</a> |
+      <a href="?sort=rated" class="{% if sort=='rated' %}on{% endif %}">Top Rated</a>
+    </span>
+  </div>
+  {% if videos %}<div class="grid g5">{% for v in videos %}{{ video_cell(v) }}{% endfor %}</div>
+  {% else %}<div class="empty">No videos here.</div>{% endif %}
+  <div class="pager">
+    {% if page > 1 %}<a href="?sort={{ sort }}&page={{ page-1 }}">&laquo; Previous</a>{% endif %}
+    <b>Page {{ page }}</b>
+    {% if has_more %}<a href="?sort={{ sort }}&page={{ page+1 }}">Next &raquo;</a>{% endif %}
+  </div>
+</div>
+{% endblock %}

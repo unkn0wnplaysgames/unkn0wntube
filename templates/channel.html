@@ -1,0 +1,25 @@
+{% extends "base.html" %}{% from "macros.html" import video_cell %}
+{% block title %}{{ user.username }}'s Channel - {{ site_name }}{% endblock %}
+{% block content %}
+<div class="channel-banner">
+  <span class="avatar big">{{ user.username[0]|upper }}</span>
+  <div><h1>{{ user.username }}'s Channel</h1>
+  <div class="vmeta">Joined: {{ user.created|date }} &middot; Videos: {{ videos|length }} &middot; Video views: {{ total_views|commas }} &middot; Subscribers: {{ subs }}</div></div>
+  {% if not me or me.id != user.id %}
+  <form method="post" action="{{ url_for('subscribe', username=user.username) }}" class="right">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <button class="btn {% if not subscribed %}btn-sub{% endif %}">{{ 'Unsubscribe' if subscribed else 'Subscribe' }}</button>
+  </form>
+  {% else %}<a href="{{ url_for('account') }}" class="btn right">Edit Channel</a>{% endif %}
+</div>
+<div class="cols">
+  <div class="side">
+    <div class="box"><div class="box-h">Profile</div><div class="desc">{{ user.about or 'This user has not written anything yet.' }}</div></div>
+  </div>
+  <div class="main">
+    <div class="box"><div class="box-h">Uploaded Videos ({{ videos|length }})</div>
+    {% if videos %}<div class="grid g4">{% for v in videos %}{{ video_cell(v) }}{% endfor %}</div>
+    {% else %}<div class="empty">No videos uploaded yet.</div>{% endif %}</div>
+  </div>
+</div>
+{% endblock %}

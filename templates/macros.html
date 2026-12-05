@@ -1,0 +1,38 @@
+{% macro stars(rating, count=None) -%}
+<span class="stars" title="{{ '%.1f'|format(rating) if rating else 'No' }} rating{% if count is not none %} ({{ count }}){% endif %}">
+{%- for i in range(1, 6) -%}
+<span class="star {% if rating and rating >= i - 0.25 %}full{% elif rating and rating >= i - 0.75 %}half{% endif %}">&#9733;</span>
+{%- endfor -%}
+</span>
+{%- endmacro %}
+
+{% macro thumb(v, size='') -%}
+<a href="{{ url_for('watch', v=v.id) }}" class="thumb {{ size }}">
+  {% if v.thumb %}<img src="{{ url_for('media_thumb', name=v.thumb) }}" alt="" loading="lazy">
+  {% else %}<span class="nothumb">&#9654;</span>{% endif %}
+  {% if v.duration %}<span class="dur">{{ v.duration|duration }}</span>{% endif %}
+</a>
+{%- endmacro %}
+
+{% macro video_cell(v) -%}
+<div class="vcell">
+  {{ thumb(v) }}
+  <div class="vtitle"><a href="{{ url_for('watch', v=v.id) }}">{{ v.title|truncate(48) }}</a></div>
+  <div class="vmeta">{{ v.created|ago }}</div>
+  <div class="vmeta">{{ v.views|commas }} views</div>
+  <div class="vmeta"><a href="{{ url_for('channel', username=v.username) }}">{{ v.username }}</a></div>
+  {{ stars(v.rating) }}
+</div>
+{%- endmacro %}
+
+{% macro video_row(v) -%}
+<div class="vrow">
+  {{ thumb(v) }}
+  <div class="vrow-info">
+    <div class="vtitle big"><a href="{{ url_for('watch', v=v.id) }}">{{ v.title }}</a></div>
+    <div class="vdesc">{{ v.description|truncate(200) }}</div>
+    <div class="vmeta">Added: {{ v.created|ago }} &nbsp; From: <a href="{{ url_for('channel', username=v.username) }}">{{ v.username }}</a></div>
+    <div class="vmeta">Views: {{ v.views|commas }} &nbsp; {{ stars(v.rating, v.rating_count) }}</div>
+  </div>
+</div>
+{%- endmacro %}

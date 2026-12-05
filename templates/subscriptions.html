@@ -1,0 +1,12 @@
+{% extends "base.html" %}{% from "macros.html" import video_cell %}
+{% block title %}Subscriptions - {{ site_name }}{% endblock %}
+{% block content %}
+<div class="cols">
+  <div class="side"><div class="box"><div class="box-h">My Subscriptions</div>
+    {% for c in channels %}<div><a href="{{ url_for('channel', username=c.username) }}">{{ c.username }}</a></div>
+    {% else %}<div class="empty">You're not subscribed to anyone yet.</div>{% endfor %}</div></div>
+  <div class="main"><div class="box"><div class="box-h">New Videos From Your Subscriptions</div>
+    {% if videos %}<div class="grid g4">{% for v in videos %}{{ video_cell(v) }}{% endfor %}</div>
+    {% else %}<div class="empty">Nothing yet. Subscribe to some channels!</div>{% endif %}</div></div>
+</div>
+{% endblock %}

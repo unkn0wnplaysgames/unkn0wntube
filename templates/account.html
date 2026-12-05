@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}My Account - {{ site_name }}{% endblock %}
+{% block content %}
+<div class="box form-box wide">
+  <div class="box-h">My Account &mdash; {{ me.username }}{% if me.is_admin %} <span class="badge">admin</span>{% endif %}</div>
+  <form method="post">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <label>About Me / Channel Description</label>
+    <textarea name="about" rows="5" maxlength="1000">{{ me.about }}</textarea>
+    <fieldset><legend>Change Password (optional)</legend>
+      <label>Current Password</label><input type="password" name="old_password">
+      <label>New Password</label><input type="password" name="new_password" minlength="6">
+    </fieldset>
+    <button class="btn btn-big">Save Changes</button>
+  </form>
+  <p><a href="{{ url_for('channel', username=me.username) }}">View my channel &raquo;</a></p>
+</div>
+{% endblock %}

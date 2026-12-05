@@ -1,0 +1,9 @@
+{% extends "base.html" %}{% from "macros.html" import video_row %}
+{% block title %}{{ q }} - {{ site_name }}{% endblock %}
+{% block content %}
+<div class="box">
+  <div class="box-h">Search results for <i>{{ q }}</i> <span class="more">{{ videos|length }} result{{ '' if videos|length == 1 else 's' }}</span></div>
+  {% for v in videos %}{{ video_row(v) }}{% else %}
+  <div class="empty">No videos found{% if q %} for "{{ q }}"{% endif %}.</div>{% endfor %}
+</div>
+{% endblock %}
