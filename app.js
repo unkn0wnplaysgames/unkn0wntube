@@ -5,7 +5,7 @@
   const CFG = window.UT_CONFIG || {};
   const MAX_MB = 50; // Supabase free plan upload limit
   const CATEGORIES = ["Gaming", "Music", "Comedy", "Animation", "Sports", "Tech", "Vlogs", "Pets", "Other"];
-  // Icon set (simple line icons, coloured yellow by CSS).
+  // Icon set (simple line icons, coloured orange by CSS).
   const ICONS = {
     home: "M3 11l9-8 9 8 M5 10v10h5v-6h4v6h5V10",
     videos: "M3 5h18v14H3z M10 9l5 3-5 3z",
@@ -900,7 +900,7 @@
   async function start() {
     document.getElementById("menubtn").innerHTML = icon("menu");
     document.getElementById("searchbtn").innerHTML = icon("search");
-    document.querySelector("#logo .logo-mark").innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="1" y="3" width="22" height="18" rx="5" fill="#ffcc00"/><path d="M10 8.5l6 3.5-6 3.5z" fill="#1a1a1a"/></svg>`;
+    document.querySelector("#logo .logo-mark").innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="1" y="3" width="22" height="18" rx="5" fill="#ff8c00"/><path d="M10 8.5l6 3.5-6 3.5z" fill="#1a1a1a"/></svg>`;
     document.getElementById("menubtn").onclick = () => {
       if (window.innerWidth <= 900) document.body.classList.toggle("nav-open");
       else document.body.classList.toggle("nav-mini");
