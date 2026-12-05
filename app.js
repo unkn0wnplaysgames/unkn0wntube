@@ -4,10 +4,11 @@
 
   const CFG = window.UT_CONFIG || {};
   const MAX_MB = 50; // Supabase free plan upload limit
+  const CATEGORIES = ["Gaming", "Music", "Comedy", "Animation", "Sports", "Tech", "Vlogs", "Pets", "Other"];
   const $content = document.getElementById("content");
   const $flash = document.getElementById("flash");
   let sb = null;
-  let me = null; // { id, username, is_admin, about }
+  let me = null; // my profile row
 
   // ------------------------------------------------------------ helpers
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) =>
@@ -30,15 +31,49 @@
   const fmtDate = (ts) => new Date(ts).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
   const mediaUrl = (bucket, path) => path ? sb.storage.from(bucket).getPublicUrl(path).data.publicUrl : "";
   const shuffle = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+  const isAdmin = () => !!(me && me.is_admin && !me.banned);
+  const isOwner = () => !!(me && me.is_owner);
 
   let flashAt = 0;
-  function flash(msg) { $flash.textContent = msg || ""; flashAt = Date.now(); }
-  // Messages survive the page change they cause, then clear on the next one.
+  function flash(msg, kind = "") { $flash.textContent = msg || ""; $flash.className = "flash " + kind; flashAt = Date.now(); }
   function ageFlash() { if (Date.now() - flashAt > 1500) $flash.textContent = ""; }
   function setContent(html) { $content.innerHTML = html; window.scrollTo(0, 0); }
   function need(res) { if (res.error) throw res.error; return res.data; }
   function go(hash) { if (location.hash === hash) route(); else location.hash = hash; }
+  const on = (id, ev, fn) => { const el = document.getElementById(id); if (el) el[ev] = fn; };
 
+  // Simple modal dialog. fields: [{name, label, type: text|textarea|checkbox|select, value, options}]
+  function ask({ title, text = "", fields = [], ok = "OK", danger = false }) {
+    return new Promise((resolve) => {
+      const wrap = document.createElement("div");
+      wrap.className = "modal-bg";
+      wrap.innerHTML = `<form class="modal"><div class="box-h">${esc(title)}</div><div class="modal-body">
+        ${text ? `<p>${text}</p>` : ""}
+        ${fields.map((f) => f.type === "checkbox"
+          ? `<label class="check"><input type="checkbox" name="${f.name}" ${f.value ? "checked" : ""}> ${esc(f.label)}</label>`
+          : f.type === "select"
+          ? `<label>${esc(f.label)}</label><select name="${f.name}">${f.options.map((o) => `<option ${o === f.value ? "selected" : ""}>${esc(o)}</option>`).join("")}</select>`
+          : f.type === "textarea"
+          ? `<label>${esc(f.label)}</label><textarea name="${f.name}" rows="4" maxlength="${f.max || 5000}">${esc(f.value || "")}</textarea>`
+          : `<label>${esc(f.label)}</label><input type="text" name="${f.name}" value="${esc(f.value || "")}" maxlength="${f.max || 300}">`).join("")}
+        </div><div class="modal-foot"><button type="button" class="btn" data-cancel>Cancel</button>
+        <button class="btn ${danger ? "btn-red" : "btn-upload"}">${esc(ok)}</button></div></form>`;
+      document.body.appendChild(wrap);
+      const form = wrap.querySelector("form");
+      const done = (v) => { wrap.remove(); resolve(v); };
+      wrap.querySelector("[data-cancel]").onclick = () => done(null);
+      wrap.onclick = (e) => { if (e.target === wrap) done(null); };
+      form.onsubmit = (e) => {
+        e.preventDefault();
+        const out = {};
+        fields.forEach((f) => { out[f.name] = f.type === "checkbox" ? form[f.name].checked : form[f.name].value; });
+        done(out);
+      };
+      const first = form.querySelector("input,textarea,select"); (first || form.querySelector(".btn-upload,.btn-red")).focus();
+    });
+  }
+
+  // ------------------------------------------------------------ small UI bits
   function stars(rating, count) {
     let h = `<span class="stars" title="${rating ? rating.toFixed(1) : "No"} rating${count != null ? ` (${count})` : ""}">`;
     for (let i = 1; i <= 5; i++) {
@@ -47,33 +82,48 @@
     }
     return h + "</span>";
   }
+  function avatar(p, size = "") {
+    const name = p.username || "?";
+    return `<a href="#user/${enc(name)}" class="avatar ${size}">` +
+      (p.avatar_path ? `<img src="${esc(mediaUrl("avatars", p.avatar_path))}" alt="">` : esc(name[0].toUpperCase())) + `</a>`;
+  }
+  function badges(p) {
+    let h = "";
+    if (p.is_owner) h += ` <span class="badge b-owner">OWNER</span>`;
+    else if (p.is_admin) h += ` <span class="badge b-admin">ADMIN</span>`;
+    if (p.verified) h += ` <span class="verified" title="Verified channel">&#10004;</span>`;
+    if (p.banned || p.uploader_banned) h += ` <span class="badge b-banned">BANNED</span>`;
+    return h;
+  }
   function thumb(v, size = "") {
     return `<a href="#watch/${enc(v.id)}" class="thumb ${size}">` +
       (v.thumb_path ? `<img src="${esc(mediaUrl("thumbs", v.thumb_path))}" alt="" loading="lazy">` : `<span class="nothumb">&#9654;</span>`) +
-      (v.duration ? `<span class="dur">${dur(v.duration)}</span>` : "") + `</a>`;
+      (v.duration ? `<span class="dur">${dur(v.duration)}</span>` : "") +
+      (v.featured ? `<span class="feat">&#9733; Featured</span>` : "") + `</a>`;
   }
   const userLink = (name) => `<a href="#user/${enc(name)}">${esc(name)}</a>`;
   function videoCell(v) {
     return `<div class="vcell">${thumb(v)}
-      <div class="vtitle"><a href="#watch/${enc(v.id)}">${esc(truncate(v.title, 48))}</a></div>
-      <div class="vmeta">${ago(v.created_at)}</div>
-      <div class="vmeta">${commas(v.views)} views</div>
-      <div class="vmeta">${userLink(v.username)}</div>${stars(v.rating)}</div>`;
+      <div class="vtitle"><a href="#watch/${enc(v.id)}" title="${esc(v.title)}">${esc(truncate(v.title, 48))}</a></div>
+      <div class="vmeta">${commas(v.views)} views &middot; ${ago(v.created_at)}</div>
+      <div class="vmeta">${userLink(v.username)}${v.verified ? ` <span class="verified">&#10004;</span>` : ""}</div>${stars(v.rating)}</div>`;
   }
   function videoRow(v) {
     return `<div class="vrow">${thumb(v)}<div class="vrow-info">
       <div class="vtitle big"><a href="#watch/${enc(v.id)}">${esc(v.title)}</a></div>
       <div class="vdesc">${esc(truncate(v.description, 200))}</div>
-      <div class="vmeta">Added: ${ago(v.created_at)} &nbsp; From: ${userLink(v.username)}</div>
-      <div class="vmeta">Views: ${commas(v.views)} &nbsp; ${stars(v.rating, v.rating_count)}</div></div></div>`;
+      <div class="vmeta">Added: ${ago(v.created_at)} &nbsp; From: ${userLink(v.username)} &nbsp; Category: <a href="#browse/recent/1/${enc(v.category)}">${esc(v.category)}</a></div>
+      <div class="vmeta">Views: ${commas(v.views)} &nbsp; ${stars(v.rating, v.rating_count)} &nbsp; ${v.comment_count || 0} comments</div></div></div>`;
   }
   function mini(v) {
-    return `<div class="mini">${thumb(v, "sm")}<div><a href="#watch/${enc(v.id)}">${esc(truncate(v.title, 40))}</a>
-      <div class="vmeta">From: ${esc(v.username)}</div><div class="vmeta">Views: ${commas(v.views)}</div></div></div>`;
+    return `<div class="mini">${thumb(v, "sm")}<div><a href="#watch/${enc(v.id)}" class="mini-t">${esc(truncate(v.title, 40))}</a>
+      <div class="vmeta">From: ${esc(v.username)}</div><div class="vmeta">${commas(v.views)} views</div></div></div>`;
   }
   const grid = (vs, cols = 4, empty = "No videos yet.") =>
     vs.length ? `<div class="grid g${cols}">${vs.map(videoCell).join("")}</div>` : `<div class="empty">${empty}</div>`;
-  const box = (title, inner, extra = "") => `<div class="box"><div class="box-h">${title}${extra}</div>${inner}</div>`;
+  const box = (title, inner, extra = "", cls = "") => `<div class="box ${cls}"><div class="box-h">${title}${extra}</div>${inner}</div>`;
+  const catChips = (active) => `<div class="chips"><a href="#browse" class="chip ${!active ? "on" : ""}">All</a>${CATEGORIES.map((c) =>
+    `<a href="#browse/recent/1/${enc(c)}" class="chip ${active === c ? "on" : ""}">${esc(c)}</a>`).join("")}</div>`;
 
   function requireLogin() {
     if (me) return true;
@@ -82,15 +132,65 @@
     go("#login");
     return false;
   }
+  function requireCanPost() {
+    if (!requireLogin()) return false;
+    if (me.banned) { flash("Your account is banned, so you can't do that.", "bad"); return false; }
+    return true;
+  }
+
+  // ------------------------------------------------------------ shared actions
+  async function deleteVideo(v) {
+    const { error } = await sb.from("videos").delete().eq("id", v.id);
+    if (error) throw error;
+    await sb.storage.from("videos").remove([v.video_path]);
+    if (v.thumb_path) await sb.storage.from("thumbs").remove([v.thumb_path]);
+  }
+  async function banFlow(user) {
+    if (user.banned) {
+      if (!confirm(`Unban ${user.username}?`)) return false;
+      need(await sb.rpc("admin_set_ban", { target: user.id, ban: false, reason: "" }));
+      flash(`${user.username} is unbanned.`, "good");
+      return true;
+    }
+    const r = await ask({
+      title: `Ban ${user.username}`, ok: "Ban user", danger: true,
+      text: "Banned users can still watch, but can't upload, comment, rate, subscribe or change their profile.",
+      fields: [{ name: "reason", label: "Reason (shown to them)", value: "" },
+               { name: "wipe", label: "Also delete all of their videos", type: "checkbox" }],
+    });
+    if (!r) return false;
+    need(await sb.rpc("admin_set_ban", { target: user.id, ban: true, reason: r.reason }));
+    let n = 0;
+    if (r.wipe) {
+      const vids = need(await sb.from("videos").select("*").eq("user_id", user.id));
+      for (const v of vids) { await deleteVideo(v); n++; }
+    }
+    flash(`${user.username} is banned.` + (r.wipe ? ` Deleted ${n} video${n === 1 ? "" : "s"}.` : ""), "good");
+    return true;
+  }
+  async function renameFlow(user) {
+    const r = await ask({ title: `Rename ${user.username}`, ok: "Rename", fields: [{ name: "name", label: "New username", value: user.username, max: 20 }] });
+    if (!r) return null;
+    if (!/^[A-Za-z0-9_-]{3,20}$/.test(r.name)) { flash("Usernames are 3-20 letters, numbers, _ or -.", "bad"); return null; }
+    need(await sb.rpc("admin_rename", { target: user.id, new_name: r.name }));
+    return r.name;
+  }
 
   // ------------------------------------------------------------ header
   function renderUserbar() {
     const ub = document.getElementById("userbar");
     ub.innerHTML = me
-      ? `<b>${userLink(me.username)}</b> | <a href="#subscriptions">Subscriptions</a> | <a href="#account">Account</a> | <button class="linkbtn" id="signout">Sign Out</button>`
+      ? `${avatar(me, "xs")} <b>${userLink(me.username)}</b>${badges(me)} | <a href="#subscriptions">Subscriptions</a> | <a href="#account">Account</a>` +
+        (isAdmin() ? ` | <a href="#admin" class="admin-link">Admin Panel</a>` : "") + ` | <button class="linkbtn" id="signout">Sign Out</button>`
       : `<a href="#signup"><b>Sign Up</b></a> | <a href="#login">Sign In</a>`;
-    const so = document.getElementById("signout");
-    if (so) so.onclick = async () => { await sb.auth.signOut(); me = null; renderUserbar(); go("#home"); };
+    on("signout", "onclick", async () => { await sb.auth.signOut(); me = null; renderUserbar(); go("#home"); });
+    document.getElementById("banbar").innerHTML = me && me.banned
+      ? `<div class="banbar">Your account has been banned${me.ban_reason ? `: <b>${esc(me.ban_reason)}</b>` : "."} You can still watch videos.</div>` : "";
+  }
+  async function loadAnnouncement() {
+    const { data } = await sb.from("site_settings").select("announcement").eq("id", 1).maybeSingle();
+    const a = data && data.announcement;
+    document.getElementById("announce").innerHTML = a ? `<div class="announce">&#128227; ${esc(a)}</div>` : "";
   }
   async function loadMe(session) {
     if (!session) { me = null; return; }
@@ -102,56 +202,67 @@
   const pages = {};
 
   pages.home = async () => {
-    const [recent, popular, pool, vc, uc] = await Promise.all([
+    const [recent, popular, feat, pool, vc, uc, top] = await Promise.all([
       sb.from("video_list").select("*").order("created_at", { ascending: false }).limit(12),
-      sb.from("video_list").select("*").order("views", { ascending: false }).limit(8),
+      sb.from("video_list").select("*").order("views", { ascending: false }).limit(6),
+      sb.from("video_list").select("*").eq("featured", true).order("created_at", { ascending: false }).limit(4),
       sb.from("video_list").select("*").order("created_at", { ascending: false }).limit(60),
       sb.from("videos").select("id", { count: "exact", head: true }),
       sb.from("profiles").select("id", { count: "exact", head: true }),
+      sb.from("profiles").select("*").eq("banned", false).order("created_at", { ascending: true }).limit(40),
     ]);
-    const featured = shuffle(need(pool)).slice(0, 4);
+    const featured = need(feat).concat(shuffle(need(pool).filter((v) => !v.featured))).slice(0, 4);
+    // Top channels by subscriber count
+    const subs = need(await sb.from("subscriptions").select("channel_id"));
+    const subCount = {}; subs.forEach((s) => subCount[s.channel_id] = (subCount[s.channel_id] || 0) + 1);
+    const topCh = need(top).sort((a, b) => (subCount[b.id] || 0) - (subCount[a.id] || 0)).slice(0, 5);
     const welcome = me ? "" : `<div class="box welcome"><div class="box-h">What is unkn0wntube?</div>
       <p>unkn0wntube is a place to <b>watch</b> and <b>share</b> your videos with the world, old-school style.</p>
-      <ul><li>Upload videos in seconds</li><li>Rate &amp; comment</li><li>Subscribe to channels</li></ul>
-      <a href="#signup" class="btn btn-big">Sign Up Now!</a>
-      <div class="small">Already a member? <a href="#login">Sign in</a></div></div>`;
+      <ul><li>Upload videos in seconds</li><li>Rate, favorite &amp; comment</li><li>Subscribe to channels</li></ul>
+      <a href="#signup" class="btn btn-big btn-upload">Sign Up Now!</a>
+      <div class="small center">Already a member? <a href="#login">Sign in</a></div></div>`;
     setContent(`<div class="cols"><div class="main">
-      ${featured.length ? box("Featured Videos", grid(featured)) : ""}
-      ${box("Recently Added", grid(need(recent), 4, `No videos yet! <a href="#upload">Be the first to upload one.</a>`), ` <a href="#browse" class="more">see more</a>`)}
+      ${catChips()}
+      ${featured.length ? box("Featured Videos", grid(featured), "", "featured-box") : ""}
+      ${box("Recently Added", grid(need(recent), 4, `No videos yet! <a href="#upload">Be the first to upload one.</a>`), ` <a href="#browse" class="more">see all &raquo;</a>`)}
       </div><div class="side">${welcome}
       ${box("Most Viewed", need(popular).map(mini).join("") || `<div class="empty">Nothing here yet.</div>`)}
+      ${box("Top Channels", topCh.map((p) => `<div class="chan-row">${avatar(p, "sm")}<div>${userLink(p.username)}${badges(p)}<div class="vmeta">${subCount[p.id] || 0} subscribers</div></div></div>`).join("") || `<div class="empty">No channels yet.</div>`)}
       <div class="box stats"><div class="box-h">Site Stats</div><div><b>${commas(vc.count)}</b> videos</div><div><b>${commas(uc.count)}</b> members</div></div>
       </div></div>`);
   };
 
-  pages.browse = async (sort = "recent", page = "1") => {
+  pages.browse = async (sort = "recent", page = "1", category = "") => {
     page = Math.max(1, parseInt(page, 10) || 1);
+    if (!CATEGORIES.includes(category)) category = "";
     let q = sb.from("video_list").select("*");
+    if (category) q = q.eq("category", category);
     if (sort === "views") q = q.order("views", { ascending: false });
     else if (sort === "rated") q = q.order("rating", { ascending: false, nullsFirst: false }).order("rating_count", { ascending: false });
+    else if (sort === "discussed") q = q.order("comment_count", { ascending: false });
     else { sort = "recent"; q = q.order("created_at", { ascending: false }); }
     const rows = need(await q.range((page - 1) * 20, page * 20));
-    const s = (k, label) => `<a href="#browse/${k}" class="${sort === k ? "on" : ""}">${label}</a>`;
-    setContent(box("Videos", grid(rows.slice(0, 20), 5, "No videos here.") +
-      `<div class="pager">${page > 1 ? `<a href="#browse/${sort}/${page - 1}">&laquo; Previous</a>` : ""}<b>Page ${page}</b>${rows.length > 20 ? `<a href="#browse/${sort}/${page + 1}">Next &raquo;</a>` : ""}</div>`,
-      `<span class="sorts">${s("recent", "Most Recent")} | ${s("views", "Most Viewed")} | ${s("rated", "Top Rated")}</span>`));
+    const cat = category ? "/" + enc(category) : "";
+    const s = (k, label) => `<a href="#browse/${k}/1${cat}" class="${sort === k ? "on" : ""}">${label}</a>`;
+    setContent(catChips(category) + box(category ? esc(category) + " Videos" : "All Videos", grid(rows.slice(0, 20), 5, "No videos here yet.") +
+      `<div class="pager">${page > 1 ? `<a href="#browse/${sort}/${page - 1}${cat}" class="btn">&laquo; Previous</a>` : ""}<b>Page ${page}</b>${rows.length > 20 ? `<a href="#browse/${sort}/${page + 1}${cat}" class="btn">Next &raquo;</a>` : ""}</div>`,
+      `<span class="sorts">${s("recent", "Most Recent")} | ${s("views", "Most Viewed")} | ${s("rated", "Top Rated")} | ${s("discussed", "Most Discussed")}</span>`));
   };
 
   pages.search = async (term = "") => {
     term = term.trim();
     document.getElementById("q").value = term;
-    let rows = [];
-    if (term) {
-      const safe = term.replace(/[,()%*\\"]/g, " ").trim();
-      if (safe) {
-        const like = `%${safe}%`;
-        const ids = need(await sb.from("profiles").select("id").ilike("username", like).limit(20)).map((p) => p.id);
-        let filter = `title.ilike.${like},description.ilike.${like},tags.ilike.${like}`;
-        if (ids.length) filter += `,user_id.in.(${ids.join(",")})`;
-        rows = need(await sb.from("video_list").select("*").or(filter).order("views", { ascending: false }).limit(50));
-      }
+    let rows = [], users = [];
+    const safe = term.replace(/[,()%*\\"]/g, " ").trim();
+    if (safe) {
+      const like = `%${safe}%`;
+      users = need(await sb.from("profiles").select("*").ilike("username", like).limit(8));
+      let filter = `title.ilike.${like},description.ilike.${like},tags.ilike.${like},category.ilike.${like}`;
+      if (users.length) filter += `,user_id.in.(${users.map((u) => u.id).join(",")})`;
+      rows = need(await sb.from("video_list").select("*").or(filter).order("views", { ascending: false }).limit(50));
     }
-    setContent(box(`Search results for <i>${esc(term)}</i>`,
+    setContent((users.length ? box("Channels", `<div class="chan-list">${users.map((p) => `<div class="chan-row">${avatar(p, "sm")}<div>${userLink(p.username)}${badges(p)}</div></div>`).join("")}</div>`) : "") +
+      box(`Search results for <i>${esc(term)}</i>`,
       rows.map(videoRow).join("") || `<div class="empty">No videos found${term ? ` for "${esc(term)}"` : ""}.</div>`,
       ` <span class="more">${rows.length} result${rows.length === 1 ? "" : "s"}</span>`));
   };
@@ -165,148 +276,246 @@
     }
     const v = need(await sb.from("video_list").select("*").eq("id", id).maybeSingle());
     if (!v) return notFound();
-    const [comments, related, subsC, upC, mine, sub] = await Promise.all([
-      sb.from("comments").select("*, profiles(username)").eq("video_id", id).order("created_at", { ascending: false }).limit(200),
+    const [comments, related, subsC, upC, mine, sub, fav, favC, uploader] = await Promise.all([
+      sb.from("comments").select("*, profiles(username, avatar_path, is_owner, is_admin, verified, banned)").eq("video_id", id).order("created_at", { ascending: false }).limit(200),
       sb.from("video_list").select("*").neq("id", id).order("created_at", { ascending: false }).limit(40),
       sb.from("subscriptions").select("channel_id", { count: "exact", head: true }).eq("channel_id", v.user_id),
       sb.from("videos").select("id", { count: "exact", head: true }).eq("user_id", v.user_id),
       me ? sb.from("ratings").select("stars").eq("video_id", id).eq("user_id", me.id).maybeSingle() : { data: null },
       me ? sb.from("subscriptions").select("channel_id").eq("subscriber_id", me.id).eq("channel_id", v.user_id).maybeSingle() : { data: null },
+      me ? sb.from("favorites").select("video_id").eq("user_id", me.id).eq("video_id", id).maybeSingle() : { data: null },
+      sb.from("favorites").select("video_id", { count: "exact", head: true }).eq("video_id", id),
+      sb.from("profiles").select("*").eq("id", v.user_id).maybeSingle(),
     ]);
-    const cs = need(comments);
-    const rel = need(related);
+    const cs = need(comments), rel = need(related), up = need(uploader) || { username: v.username };
     const relSorted = rel.filter((r) => r.user_id === v.user_id).concat(shuffle(rel.filter((r) => r.user_id !== v.user_id))).slice(0, 10);
     const myRating = mine.data ? mine.data.stars : 0;
-    const subscribed = !!sub.data;
-    const canManage = me && (me.id === v.user_id || me.is_admin);
-    let rateHtml = `<span class="label"><a href="#login" data-next>Sign in</a> to rate</span>`;
-    if (me) {
-      rateHtml = `<span class="rate-form"><span class="label">Rate:</span>` +
-        [1, 2, 3, 4, 5].map((i) => `<button data-rate="${i}" class="star-btn ${myRating >= i ? "full" : ""}" title="${i} star${i > 1 ? "s" : ""}">&#9733;</button>`).join("") + `</span>`;
-    }
-    const commentForm = me
-      ? `<form class="comment-form" id="cform"><textarea name="body" maxlength="500" rows="3" placeholder="Leave a comment..." required></textarea><button class="btn">Post Comment</button></form>`
-      : `<div class="small"><a href="#login" data-next>Sign in</a> or <a href="#signup">Sign up</a> to post a comment.</div>`;
+    const subscribed = !!sub.data, faved = !!fav.data;
+    const mineVid = me && me.id === v.user_id;
+    const rateHtml = me
+      ? `<span class="rate-form"><span class="label">Rate:</span>` + [1, 2, 3, 4, 5].map((i) =>
+          `<button data-rate="${i}" class="star-btn ${myRating >= i ? "full" : ""}" title="${i} star${i > 1 ? "s" : ""}">&#9733;</button>`).join("") + `</span>`
+      : `<span class="label"><a href="#login" data-next>Sign in</a> to rate</span>`;
+    const commentForm = me && !me.banned
+      ? `<form class="comment-form" id="cform">${avatar(me, "sm")}<div class="grow"><textarea name="body" maxlength="500" rows="3" placeholder="Leave a comment..." required></textarea><button class="btn">Post Comment</button></div></form>`
+      : me ? "" : `<div class="small"><a href="#login" data-next>Sign in</a> or <a href="#signup">Sign up</a> to post a comment.</div>`;
     const commentsHtml = cs.map((c) => {
-      const name = c.profiles ? c.profiles.username : "?";
-      const del = me && (me.id === c.user_id || me.id === v.user_id || me.is_admin)
+      const p = c.profiles || { username: "?" };
+      const del = me && (me.id === c.user_id || mineVid || isAdmin())
         ? `<button class="linkbtn small right" data-delc="${c.id}">remove</button>` : "";
-      return `<div class="comment"><div class="c-head"><a href="#user/${enc(name)}"><b>${esc(name)}</b></a> <span class="vmeta">(${ago(c.created_at)})</span>${del}</div><div class="c-body">${esc(c.body)}</div></div>`;
+      return `<div class="comment">${avatar(p, "sm")}<div class="grow"><div class="c-head"><a href="#user/${enc(p.username)}"><b>${esc(p.username)}</b></a>${badges(p)} <span class="vmeta">(${ago(c.created_at)})</span>${del}</div><div class="c-body">${esc(c.body)}</div></div></div>`;
     }).join("");
     const tags = v.tags ? `<div class="tags">Tags: ${v.tags.replace(/,/g, " ").split(/\s+/).filter(Boolean).map((t) => `<a href="#search/${enc(t)}">${esc(t)}</a>`).join(" ")}</div>` : "";
-    const subBtn = !me || me.id !== v.user_id
-      ? `<div class="sub-form"><button class="btn ${subscribed ? "" : "btn-sub"}" id="subbtn">${subscribed ? "Unsubscribe" : "Subscribe"}</button></div>` : "";
+    const subBtn = !mineVid ? `<button class="btn ${subscribed ? "" : "btn-sub"}" id="subbtn">${subscribed ? "Unsubscribe" : "Subscribe"}</button>` : "";
+    const adminTools = isAdmin() ? `<div class="box admin-tools"><div class="box-h">&#128737; Admin Tools</div>
+        <button class="btn" id="a-feat">${v.featured ? "Unfeature" : "Feature on homepage"}</button>
+        <button class="btn btn-red" id="a-del">Remove video</button>
+        ${!mineVid && !up.is_owner ? `<button class="btn btn-red" id="a-ban">${up.banned ? "Unban" : "Ban"} ${esc(v.username)}</button>` : ""}</div>` : "";
 
     setContent(`<h1 class="watch-title">${esc(v.title)}</h1>
       <div class="cols"><div class="main watch-main">
         <div class="player"><video controls autoplay preload="metadata" ${v.thumb_path ? `poster="${esc(mediaUrl("thumbs", v.thumb_path))}"` : ""} src="${esc(mediaUrl("videos", v.video_path))}">Your browser can't play this video.</video></div>
-        <div class="actions box"><div class="rate">${rateHtml}<div class="small">${stars(v.rating)} ${v.rating_count} rating${v.rating_count === 1 ? "" : "s"}</div></div>
-          <div class="views">Views: <b>${commas(v.views)}</b></div></div>
-        <div class="box" id="comments"><div class="box-h">Comments &amp; Responses (${cs.length})</div>${commentForm}${commentsHtml}</div>
+        <div class="actions box">
+          <div class="rate">${rateHtml}<div class="small">${stars(v.rating)} ${v.rating_count} rating${v.rating_count === 1 ? "" : "s"}</div></div>
+          <div class="views">${commas(v.views)} <span class="small">views</span></div>
+        </div>
+        <div class="action-bar">
+          <button class="tbtn ${faved ? "on" : ""}" id="favbtn">&#9829; ${faved ? "Favorited" : "Favorite"} <span class="small">(${favC.count || 0})</span></button>
+          <button class="tbtn" id="sharebtn">&#128279; Share</button>
+          ${!mineVid ? `<button class="tbtn" id="reportbtn">&#9873; Report</button>` : ""}
+          ${mineVid ? `<button class="tbtn" id="editbtn">&#9998; Edit video</button>` : ""}
+          ${mineVid ? `<button class="tbtn" id="delbtn">&#128465; Delete</button>` : ""}
+        </div>
+        <div class="box" id="comments"><div class="box-h">Comments &amp; Responses (${cs.length})</div>${commentForm}${commentsHtml || `<div class="empty">No comments yet. Be the first!</div>`}</div>
       </div><div class="side">
         <div class="box uploader">
-          <div><a href="#user/${enc(v.username)}" class="avatar">${esc(v.username[0].toUpperCase())}</a>
-          From: <a href="#user/${enc(v.username)}"><b>${esc(v.username)}</b></a><br>
-          <span class="vmeta">${upC.count || 0} videos &middot; ${subsC.count || 0} subscribers</span></div>
+          <div class="up-head">${avatar(up)}<div>From: <a href="#user/${enc(v.username)}"><b>${esc(v.username)}</b></a>${badges(up)}<br>
+          <span class="vmeta">${upC.count || 0} videos &middot; ${subsC.count || 0} subscribers</span></div></div>
           ${subBtn}
-          <div class="added">Added: ${fmtDate(v.created_at)}</div>
+          <div class="added">Added: ${fmtDate(v.created_at)} &middot; <a href="#browse/recent/1/${enc(v.category)}">${esc(v.category)}</a></div>
           <div class="desc">${esc(v.description || "No description.")}</div>${tags}
           <div class="urlbox">URL <input readonly value="${esc(location.href)}" onclick="this.select()"></div>
-          ${canManage ? `<button class="btn btn-danger" id="delvid">Delete Video</button>` : ""}
         </div>
+        ${adminTools}
         ${box("Related Videos", relSorted.map(mini).join("") || `<div class="empty">No other videos yet.</div>`)}
       </div></div>`);
 
+    const reload = () => route();
     $content.querySelectorAll("[data-next]").forEach((a) => a.addEventListener("click", () => sessionStorage.setItem("ut_next", location.hash)));
     $content.querySelectorAll("[data-rate]").forEach((b) => b.onclick = async () => {
+      if (!requireCanPost()) return;
       const { error } = await sb.from("ratings").upsert({ video_id: id, user_id: me.id, stars: +b.dataset.rate });
-      flash(error ? "Couldn't save rating: " + error.message : "Thanks for rating!"); if (!error) route();
+      flash(error ? "Couldn't save rating: " + error.message : "Thanks for rating!", error ? "bad" : "good"); if (!error) reload();
     });
-    const cf = document.getElementById("cform");
-    if (cf) cf.onsubmit = async (e) => {
+    on("cform", "onsubmit", async (e) => {
       e.preventDefault();
-      const body = cf.body.value.trim(); if (!body) return;
+      const body = e.target.body.value.trim(); if (!body) return;
       const { error } = await sb.from("comments").insert({ video_id: id, body });
-      if (error) flash("Couldn't post comment: " + error.message); else route();
-    };
+      if (error) flash("Couldn't post comment: " + error.message, "bad"); else reload();
+    });
     $content.querySelectorAll("[data-delc]").forEach((b) => b.onclick = async () => {
       const { error } = await sb.from("comments").delete().eq("id", b.dataset.delc);
-      if (error) flash(error.message); else route();
+      if (error) flash(error.message, "bad"); else reload();
     });
-    const sb_ = document.getElementById("subbtn");
-    if (sb_) sb_.onclick = () => toggleSub(v.user_id, subscribed);
-    const dv = document.getElementById("delvid");
-    if (dv) dv.onclick = async () => {
+    on("subbtn", "onclick", () => toggleSub(v.user_id, subscribed));
+    on("favbtn", "onclick", async () => {
+      if (!requireCanPost()) return;
+      const res = faved ? await sb.from("favorites").delete().eq("user_id", me.id).eq("video_id", id)
+                        : await sb.from("favorites").insert({ user_id: me.id, video_id: id });
+      if (res.error) flash(res.error.message, "bad"); else reload();
+    });
+    on("sharebtn", "onclick", async () => {
+      try { await navigator.clipboard.writeText(location.href); flash("Link copied to clipboard!", "good"); }
+      catch (_) { prompt("Copy this link:", location.href); }
+    });
+    on("reportbtn", "onclick", async () => {
+      if (!requireCanPost()) return;
+      const r = await ask({ title: "Report this video", ok: "Send report", danger: true,
+        fields: [{ name: "why", label: "What's wrong?", type: "select", value: "Spam or scam",
+                   options: ["Spam or scam", "Sexual content", "Violent or gross", "Hate or harassment", "Stolen / copyright", "Other"] },
+                 { name: "more", label: "Details (optional)", type: "textarea", max: 250 }] });
+      if (!r) return;
+      const { error } = await sb.from("reports").insert({ video_id: id, reason: (r.why + (r.more ? ": " + r.more.trim() : "")).slice(0, 300) });
+      flash(error ? "Couldn't send report: " + error.message : "Thanks, the admins will take a look.", error ? "bad" : "good");
+    });
+    on("editbtn", "onclick", async () => {
+      const r = await ask({ title: "Edit video", ok: "Save", fields: [
+        { name: "title", label: "Title", value: v.title, max: 100 },
+        { name: "description", label: "Description", type: "textarea", value: v.description },
+        { name: "tags", label: "Tags", value: v.tags, max: 200 },
+        { name: "category", label: "Category", type: "select", value: v.category, options: CATEGORIES }] });
+      if (!r) return;
+      const { error } = await sb.from("videos").update({ title: r.title.trim().slice(0, 100) || v.title, description: r.description.trim(), tags: r.tags.trim(), category: r.category }).eq("id", id);
+      flash(error ? error.message : "Video updated.", error ? "bad" : "good"); if (!error) reload();
+    });
+    const del = async () => {
       if (!confirm("Delete this video forever?")) return;
-      const { error } = await sb.from("videos").delete().eq("id", id);
-      if (error) return flash("Couldn't delete: " + error.message);
-      await sb.storage.from("videos").remove([v.video_path]);
-      if (v.thumb_path) await sb.storage.from("thumbs").remove([v.thumb_path]);
-      flash("Video deleted."); go("#user/" + enc(v.username));
+      try { await deleteVideo(v); flash("Video deleted.", "good"); go("#user/" + enc(v.username)); }
+      catch (e) { flash("Couldn't delete: " + e.message, "bad"); }
     };
+    on("delbtn", "onclick", del);
+    on("a-del", "onclick", del);
+    on("a-feat", "onclick", async () => {
+      const { error } = await sb.rpc("admin_set_featured", { vid: id, on_: !v.featured });
+      flash(error ? error.message : v.featured ? "Removed from featured." : "Featured on the homepage!", error ? "bad" : "good"); if (!error) reload();
+    });
+    on("a-ban", "onclick", async () => { try { if (await banFlow(up)) reload(); } catch (e) { flash(e.message, "bad"); } });
   };
 
   async function toggleSub(channelId, subscribed) {
-    if (!requireLogin()) return;
+    if (!requireCanPost()) return;
     const res = subscribed
       ? await sb.from("subscriptions").delete().eq("subscriber_id", me.id).eq("channel_id", channelId)
       : await sb.from("subscriptions").insert({ subscriber_id: me.id, channel_id: channelId });
-    if (res.error) flash(res.error.message); else route();
+    if (res.error) flash(res.error.message, "bad"); else route();
   }
 
-  pages.user = async (name = "") => {
+  pages.user = async (name = "", tab = "videos") => {
     const user = need(await sb.from("profiles").select("*").eq("username", name).maybeSingle());
     if (!user) return notFound();
-    const [vids, subsC, sub] = await Promise.all([
+    const [vids, subsC, sub, favs] = await Promise.all([
       sb.from("video_list").select("*").eq("user_id", user.id).order("created_at", { ascending: false }),
       sb.from("subscriptions").select("channel_id", { count: "exact", head: true }).eq("channel_id", user.id),
       me ? sb.from("subscriptions").select("channel_id").eq("subscriber_id", me.id).eq("channel_id", user.id).maybeSingle() : { data: null },
+      sb.from("favorites").select("video_id").eq("user_id", user.id).order("created_at", { ascending: false }).limit(60),
     ]);
     const vs = need(vids);
+    const favIds = need(favs).map((f) => f.video_id);
+    const favVids = tab === "favorites" && favIds.length ? need(await sb.from("video_list").select("*").in("id", favIds)) : [];
     const total = vs.reduce((a, v) => a + v.views, 0);
     const subscribed = !!sub.data;
-    const btn = me && me.id === user.id
-      ? `<a href="#account" class="btn right">Edit Channel</a>`
-      : `<button class="btn right ${subscribed ? "" : "btn-sub"}" id="subbtn">${subscribed ? "Unsubscribe" : "Subscribe"}</button>`;
-    setContent(`<div class="channel-banner"><span class="avatar big">${esc(user.username[0].toUpperCase())}</span>
-      <div><h1>${esc(user.username)}'s Channel</h1>
-      <div class="vmeta">Joined: ${fmtDate(user.created_at)} &middot; Videos: ${vs.length} &middot; Video views: ${commas(total)} &middot; Subscribers: ${subsC.count || 0}</div></div>${btn}</div>
-      <div class="cols"><div class="side">${box("Profile", `<div class="desc">${esc(user.about || "This user has not written anything yet.")}</div>`)}</div>
-      <div class="main">${box(`Uploaded Videos (${vs.length})`, grid(vs, 4, "No videos uploaded yet."))}</div></div>`);
-    const b = document.getElementById("subbtn");
-    if (b) b.onclick = () => toggleSub(user.id, subscribed);
+    const self = me && me.id === user.id;
+    const btn = self ? `<a href="#account" class="btn">Edit Channel</a>`
+      : `<button class="btn ${subscribed ? "" : "btn-sub"}" id="subbtn">${subscribed ? "Unsubscribe" : "Subscribe"}</button>`;
+    let adminBox = "";
+    if (isAdmin() && !self && !user.is_owner) {
+      adminBox = box("&#128737; Admin Tools", `<div class="admin-tools">
+        <button class="btn btn-red" id="a-ban">${user.banned ? "Unban" : "Ban"} user</button>
+        <button class="btn" id="a-ver">${user.verified ? "Remove verified" : "Verify channel"}</button>
+        <button class="btn" id="a-ren">Rename</button>
+        ${isOwner() && !user.banned ? `<button class="btn" id="a-adm">${user.is_admin ? "Remove admin" : "Make admin"}</button>` : ""}</div>
+        ${user.banned ? `<div class="small">Ban reason: ${esc(user.ban_reason || "none given")}</div>` : ""}`);
+    }
+    const shown = tab === "favorites" ? favVids : vs;
+    setContent(`<div class="channel-banner">${avatar(user, "big")}
+      <div class="grow"><h1>${esc(user.username)}${badges(user)}</h1>
+      <div class="vmeta">Joined ${fmtDate(user.created_at)} &middot; ${vs.length} videos &middot; ${commas(total)} video views &middot; ${subsC.count || 0} subscribers</div></div>${btn}</div>
+      <div class="cols"><div class="side">${box("About " + esc(user.username), `<div class="desc">${esc(user.about || "This user has not written anything yet.")}</div>`)}${adminBox}</div>
+      <div class="main"><div class="subtabs"><a href="#user/${enc(user.username)}" class="${tab !== "favorites" ? "on" : ""}">Uploads (${vs.length})</a><a href="#user/${enc(user.username)}/favorites" class="${tab === "favorites" ? "on" : ""}">Favorites (${favIds.length})</a></div>
+      ${box(tab === "favorites" ? "Favorite Videos" : "Uploaded Videos", grid(shown, 4, tab === "favorites" ? "No favorites yet." : "No videos uploaded yet."))}</div></div>`);
+    on("subbtn", "onclick", () => toggleSub(user.id, subscribed));
+    const wrap = (fn) => async () => { try { await fn(); route(); } catch (e) { flash(e.message, "bad"); } };
+    on("a-ban", "onclick", async () => { try { if (await banFlow(user)) route(); } catch (e) { flash(e.message, "bad"); } });
+    on("a-ver", "onclick", wrap(async () => need(await sb.rpc("admin_set_verified", { target: user.id, on_: !user.verified }))));
+    on("a-adm", "onclick", wrap(async () => {
+      if (!confirm(user.is_admin ? `Take admin away from ${user.username}?` : `Make ${user.username} an admin? They'll be able to ban users and remove videos.`)) return;
+      need(await sb.rpc("admin_set_admin", { target: user.id, make_admin: !user.is_admin }));
+    }));
+    on("a-ren", "onclick", async () => {
+      try { const n = await renameFlow(user); if (n) go("#user/" + enc(n)); } catch (e) { flash(e.message, "bad"); }
+    });
   };
 
   pages.subscriptions = async () => {
     if (!requireLogin()) return;
-    const subs = need(await sb.from("subscriptions").select("channel_id, profiles!subscriptions_channel_id_fkey(username)").eq("subscriber_id", me.id));
+    const subs = need(await sb.from("subscriptions").select("channel_id, profiles!subscriptions_channel_id_fkey(*)").eq("subscriber_id", me.id));
     const ids = subs.map((s) => s.channel_id);
     const vids = ids.length ? need(await sb.from("video_list").select("*").in("user_id", ids).order("created_at", { ascending: false }).limit(50)) : [];
     setContent(`<div class="cols"><div class="side">${box("My Subscriptions",
-      subs.map((s) => `<div>${userLink(s.profiles.username)}</div>`).join("") || `<div class="empty">You're not subscribed to anyone yet.</div>`)}</div>
+      subs.map((s) => `<div class="chan-row">${avatar(s.profiles, "sm")}<div>${userLink(s.profiles.username)}${badges(s.profiles)}</div></div>`).join("") || `<div class="empty">You're not subscribed to anyone yet.</div>`)}</div>
       <div class="main">${box("New Videos From Your Subscriptions", grid(vids, 4, "Nothing yet. Subscribe to some channels!"))}</div></div>`);
   };
 
   pages.account = async () => {
     if (!requireLogin()) return;
-    setContent(`<div class="box form-box wide"><div class="box-h">My Account &mdash; ${esc(me.username)}${me.is_admin ? ` <span class="badge">admin</span>` : ""}</div>
-      <form id="acc"><label>About Me / Channel Description</label><textarea name="about" rows="5" maxlength="1000">${esc(me.about)}</textarea>
+    setContent(`<div class="box form-box wide"><div class="box-h">My Account &mdash; ${esc(me.username)}${badges(me)}</div>
+      <form id="acc">
+      <label>Profile Picture</label>
+      <div class="avatar-edit">${avatar(me, "big")}<div><input type="file" name="pic" accept="image/png,image/jpeg,image/webp,image/gif"><div class="small">Square images look best. It's resized to 160&times;160.</div></div></div>
+      <label>About Me / Channel Description</label><textarea name="about" rows="5" maxlength="1000">${esc(me.about)}</textarea>
       <fieldset><legend>Change Password (optional)</legend><label>New Password</label><input type="password" name="pw" minlength="6"></fieldset>
-      <button class="btn btn-big">Save Changes</button></form>
+      <div class="err" id="err"></div><button class="btn btn-big btn-upload">Save Changes</button></form>
       <p><a href="#user/${enc(me.username)}">View my channel &raquo;</a></p></div>`);
     const f = document.getElementById("acc");
     f.onsubmit = async (e) => {
       e.preventDefault();
-      const r = await sb.from("profiles").update({ about: f.about.value.trim() }).eq("id", me.id);
-      if (r.error) return flash(r.error.message);
-      me.about = f.about.value.trim();
-      if (f.pw.value) {
-        const p = await sb.auth.updateUser({ password: f.pw.value });
-        if (p.error) return flash("Password not changed: " + p.error.message);
-      }
-      flash("Account saved."); f.pw.value = "";
+      const err = document.getElementById("err"); err.textContent = "";
+      try {
+        if (me.banned) throw new Error("Banned accounts can't change their profile.");
+        const upd = { about: f.about.value.trim() };
+        const pic = f.pic.files[0];
+        if (pic) {
+          const blob = await resizeImage(pic, 160);
+          const path = `${me.id}/avatar_${Date.now()}.jpg`;
+          need(await sb.storage.from("avatars").upload(path, blob, { contentType: "image/jpeg" }));
+          if (me.avatar_path) sb.storage.from("avatars").remove([me.avatar_path]);
+          upd.avatar_path = path;
+        }
+        need(await sb.from("profiles").update(upd).eq("id", me.id));
+        if (f.pw.value) {
+          const p = await sb.auth.updateUser({ password: f.pw.value });
+          if (p.error) throw new Error("Password not changed: " + p.error.message);
+        }
+        Object.assign(me, upd); renderUserbar();
+        flash("Account saved.", "good"); route();
+      } catch (ex) { err.textContent = ex.message || ex; }
     };
   };
+
+  function resizeImage(file, size) {
+    return new Promise((resolve, reject) => {
+      const img = new Image(), url = URL.createObjectURL(file);
+      img.onload = () => {
+        const c = document.createElement("canvas"); c.width = c.height = size;
+        const s = Math.min(img.width, img.height);
+        c.getContext("2d").drawImage(img, (img.width - s) / 2, (img.height - s) / 2, s, s, 0, 0, size, size);
+        URL.revokeObjectURL(url);
+        c.toBlob((b) => b ? resolve(b) : reject(new Error("Couldn't read that image")), "image/jpeg", 0.88);
+      };
+      img.onerror = () => reject(new Error("Couldn't read that image"));
+      img.src = url;
+    });
+  }
 
   pages.signup = async () => {
     setContent(`<div class="box form-box"><div class="box-h">Create Your unkn0wntube Account</div>
@@ -314,7 +523,7 @@
       <label>Email</label><input type="text" name="email" required>
       <label>Password</label><input type="password" name="password" minlength="6" required>
       <label>Confirm Password</label><input type="password" name="confirm" minlength="6" required>
-      <div class="err" id="err"></div><button class="btn btn-big">Sign Up</button></form>
+      <div class="err" id="err"></div><button class="btn btn-big btn-upload">Sign Up</button></form>
       <div class="small">Already have an account? <a href="#login">Sign in</a></div></div>`);
     const f = document.getElementById("sf"), err = document.getElementById("err");
     f.onsubmit = async (e) => {
@@ -328,7 +537,7 @@
       if (error) return err.textContent = error.message;
       if (!data.session) { flash("Almost done! Check your email to confirm your account, then sign in."); return go("#login"); }
       await loadMe(data.session); renderUserbar();
-      flash(`Welcome to unkn0wntube, ${username}!` + (me && me.is_admin ? " You're the site admin." : ""));
+      flash(`Welcome to unkn0wntube, ${username}!`, "good");
       go("#home");
     };
   };
@@ -337,7 +546,7 @@
     setContent(`<div class="box form-box"><div class="box-h">Sign In to unkn0wntube</div>
       <form id="lf"><label>Email</label><input type="text" name="email" required autofocus>
       <label>Password</label><input type="password" name="password" required>
-      <div class="err" id="err"></div><button class="btn btn-big">Sign In</button></form>
+      <div class="err" id="err"></div><button class="btn btn-big btn-upload">Sign In</button></form>
       <div class="small">New here? <a href="#signup">Sign up for free</a></div></div>`);
     const f = document.getElementById("lf");
     f.onsubmit = async (e) => {
@@ -351,29 +560,34 @@
   };
 
   pages.upload = async () => {
-    if (!requireLogin()) return;
-    setContent(`<div class="box form-box wide"><div class="box-h">Video Upload</div>
+    if (!requireCanPost()) return;
+    setContent(`<div class="box form-box wide"><div class="box-h">&#11014; Video Upload</div>
       <form id="uf"><label>Video File <span class="small">(max ${MAX_MB} MB &middot; mp4, webm, ogg, mov)</span></label>
-      <input type="file" name="video" accept="video/mp4,video/webm,video/ogg,video/quicktime,.mp4,.webm,.ogv,.mov,.m4v" required>
+      <div class="dropzone" id="drop"><input type="file" name="video" accept="video/mp4,video/webm,video/ogg,video/quicktime,.mp4,.webm,.ogv,.mov,.m4v" required>
+      <div class="drop-hint">Drag a video here, or click to choose one</div></div>
       <div class="upload-preview" id="prev"></div>
       <label>Title</label><input type="text" name="title" maxlength="100" required>
       <label>Description</label><textarea name="description" rows="5" maxlength="5000"></textarea>
-      <label>Tags <span class="small">(separate with spaces)</span></label><input type="text" name="tags" maxlength="200">
-      <label>Thumbnail <span class="small">(optional, we'll grab one from the video otherwise)</span></label>
+      <div class="two"><div><label>Category</label><select name="category">${CATEGORIES.map((c) => `<option ${c === "Other" ? "selected" : ""}>${c}</option>`).join("")}</select></div>
+      <div><label>Tags <span class="small">(separate with spaces)</span></label><input type="text" name="tags" maxlength="200"></div></div>
+      <label>Custom Thumbnail <span class="small">(optional, we'll grab one from the video otherwise)</span></label>
       <input type="file" name="thumb" accept="image/jpeg,image/png,image/webp,image/gif">
       <div class="progress" id="prog" hidden><div id="bar"></div><span id="pct">0%</span></div>
-      <div class="err" id="err"></div><button class="btn btn-big" id="upbtn">Upload Video</button>
-      <p class="small">Only upload videos you made or have the right to share.</p></form></div>`);
-    const f = document.getElementById("uf"), err = document.getElementById("err");
-    let probe = null; // { duration, thumbBlob }
+      <div class="err" id="err"></div><button class="btn btn-big btn-upload" id="upbtn">Upload Video</button>
+      <p class="small">Only upload videos you made or have the right to share. Videos that break the rules will be removed.</p></form></div>`);
+    const f = document.getElementById("uf"), err = document.getElementById("err"), drop = document.getElementById("drop");
+    ["dragenter", "dragover"].forEach((ev) => drop.addEventListener(ev, () => drop.classList.add("over")));
+    ["dragleave", "drop"].forEach((ev) => drop.addEventListener(ev, () => drop.classList.remove("over")));
+    let probe = null;
     f.video.onchange = async () => {
       err.textContent = ""; probe = null; document.getElementById("prev").innerHTML = "";
       const file = f.video.files[0]; if (!file) return;
+      drop.querySelector(".drop-hint").textContent = file.name;
       if (file.size > MAX_MB * 1024 * 1024) { err.textContent = `That file is ${(file.size / 1048576).toFixed(1)} MB. The limit is ${MAX_MB} MB.`; return; }
       if (!f.title.value) f.title.value = file.name.replace(/\.[^.]+$/, "").slice(0, 100);
       try {
         probe = await probeVideo(file);
-        if (probe.thumbBlob) document.getElementById("prev").innerHTML = `<img src="${URL.createObjectURL(probe.thumbBlob)}"><span class="small">Length: ${dur(probe.duration)}</span>`;
+        if (probe.thumbBlob) document.getElementById("prev").innerHTML = `<img src="${URL.createObjectURL(probe.thumbBlob)}"><span class="small">Length: ${dur(probe.duration)} &middot; ${(file.size / 1048576).toFixed(1)} MB</span>`;
       } catch (e) { err.textContent = "Your browser can't play this file. Try an .mp4 (H.264) or .webm video."; }
     };
     f.onsubmit = async (e) => {
@@ -392,7 +606,7 @@
           document.getElementById("bar").style.width = p + "%";
           document.getElementById("pct").textContent = p < 100 ? p + "%" : "Processing...";
         });
-        let thumbPath = null, tb = f.thumb.files[0] || probe.thumbBlob;
+        let thumbPath = null; const tb = f.thumb.files[0] || probe.thumbBlob;
         if (tb) {
           const te = tb.type === "image/png" ? "png" : tb.type === "image/webp" ? "webp" : tb.type === "image/gif" ? "gif" : "jpg";
           thumbPath = `${me.id}/${stamp}.${te}`;
@@ -402,10 +616,10 @@
         const row = need(await sb.from("videos").insert({
           title: f.title.value.trim().slice(0, 100) || "Untitled",
           description: f.description.value.trim().slice(0, 5000),
-          tags: f.tags.value.trim().slice(0, 200),
+          tags: f.tags.value.trim().slice(0, 200), category: f.category.value,
           video_path: videoPath, thumb_path: thumbPath, duration: Math.floor(probe.duration || 0),
         }).select("id").single());
-        flash("Your video was uploaded!");
+        flash("Your video was uploaded!", "good");
         go("#watch/" + row.id);
       } catch (ex) {
         err.textContent = "Upload failed: " + (ex.message || ex);
@@ -458,6 +672,142 @@
     });
   }
 
+  // ------------------------------------------------------------ admin panel
+  pages.admin = async (tab = "overview") => {
+    if (!requireLogin()) return;
+    if (!isAdmin()) return setContent(`<div class="box errorbox"><h2>Admins only</h2><p>You need to be an admin to see this page.</p></div>`);
+    const tabs = [["overview", "Overview"], ["reports", "Reports"], ["users", "Users"], ["videos", "Videos"], ["comments", "Comments"], ["site", "Site Settings"]];
+    const nav = `<div class="subtabs">${tabs.map(([k, l]) => `<a href="#admin/${k}" class="${tab === k ? "on" : ""}">${l}</a>`).join("")}</div>`;
+    const shell = (inner) => setContent(`<h1 class="page-title">&#128737; Admin Panel <span class="small">signed in as ${esc(me.username)}${badges(me)}</span></h1>${nav}${inner}`);
+    const reload = () => route();
+    const err = (e) => flash(e.message || String(e), "bad");
+
+    if (tab === "overview") {
+      const day = new Date(Date.now() - 86400000).toISOString();
+      const [v, u, c, r, b, v24, u24] = await Promise.all([
+        sb.from("videos").select("id", { count: "exact", head: true }),
+        sb.from("profiles").select("id", { count: "exact", head: true }),
+        sb.from("comments").select("id", { count: "exact", head: true }),
+        sb.from("reports").select("id", { count: "exact", head: true }),
+        sb.from("profiles").select("id", { count: "exact", head: true }).eq("banned", true),
+        sb.from("videos").select("id", { count: "exact", head: true }).gte("created_at", day),
+        sb.from("profiles").select("id", { count: "exact", head: true }).gte("created_at", day),
+      ]);
+      const tile = (n, label, href) => `<a class="tile" href="${href}"><b>${commas(n)}</b><span>${label}</span></a>`;
+      shell(`<div class="tiles">${tile(r.count, "open reports", "#admin/reports")}${tile(v.count, "videos", "#admin/videos")}${tile(u.count, "members", "#admin/users")}
+        ${tile(c.count, "comments", "#admin/comments")}${tile(b.count, "banned users", "#admin/users")}${tile(v24.count, "videos today", "#admin/videos")}${tile(u24.count, "new members today", "#admin/users")}</div>
+        ${box("Quick guide", `<ul class="guide"><li><b>Reports</b>: videos people flagged. Remove the video or dismiss the report.</li>
+        <li><b>Users</b>: ban/unban people (optionally wiping their videos), verify channels, rename${isOwner() ? ", make admins" : ""}.</li>
+        <li><b>Videos</b>: remove any video or feature it on the homepage.</li><li><b>Comments</b>: delete any comment.</li>
+        <li><b>Site Settings</b>: post an announcement at the top of every page.</li></ul>`)}`);
+      return;
+    }
+
+    if (tab === "reports") {
+      const reps = need(await sb.from("reports").select("*, profiles(username)").order("created_at", { ascending: false }).limit(200));
+      const ids = [...new Set(reps.map((r) => r.video_id))];
+      const vids = ids.length ? need(await sb.from("video_list").select("*").in("id", ids)) : [];
+      const byId = Object.fromEntries(vids.map((v) => [v.id, v]));
+      const groups = ids.map((id) => ({ v: byId[id], reps: reps.filter((r) => r.video_id === id) })).filter((g) => g.v);
+      shell(box(`Open Reports (${reps.length})`, groups.map((g) => `<div class="adm-row">${thumb(g.v, "sm")}<div class="grow">
+          <a href="#watch/${enc(g.v.id)}"><b>${esc(g.v.title)}</b></a> by ${userLink(g.v.username)}${badges(g.v)}
+          <ul class="rep-list">${g.reps.map((r) => `<li>${esc(r.reason)} <span class="vmeta">&mdash; ${esc(r.profiles ? r.profiles.username : "?")}, ${ago(r.created_at)}</span></li>`).join("")}</ul></div>
+          <div class="adm-actions"><button class="btn btn-red" data-rmv="${esc(g.v.id)}">Remove video</button>
+          <button class="btn" data-dismiss="${esc(g.v.id)}">Dismiss</button>
+          ${!g.v.uploader_banned ? `<button class="btn" data-banu="${esc(g.v.user_id)}">Ban uploader</button>` : ""}</div></div>`).join("") || `<div class="empty">&#127881; No open reports.</div>`));
+      $content.querySelectorAll("[data-rmv]").forEach((b) => b.onclick = async () => {
+        if (!confirm("Remove this video?")) return;
+        try { await deleteVideo(byId[b.dataset.rmv]); flash("Video removed.", "good"); reload(); } catch (e) { err(e); }
+      });
+      $content.querySelectorAll("[data-dismiss]").forEach((b) => b.onclick = async () => {
+        const { error } = await sb.from("reports").delete().eq("video_id", b.dataset.dismiss);
+        if (error) err(error); else { flash("Reports dismissed.", "good"); reload(); }
+      });
+      $content.querySelectorAll("[data-banu]").forEach((b) => b.onclick = async () => {
+        try { const u = need(await sb.from("profiles").select("*").eq("id", b.dataset.banu).single()); if (await banFlow(u)) reload(); } catch (e) { err(e); }
+      });
+      return;
+    }
+
+    if (tab === "users") {
+      const term = sessionStorage.getItem("ut_admin_q") || "";
+      let q = sb.from("profiles").select("*").order("created_at", { ascending: false }).limit(200);
+      if (term) q = q.ilike("username", `%${term.replace(/[%_\\]/g, "\\$&")}%`);
+      const users = need(await q);
+      const counts = {};
+      need(await sb.from("videos").select("user_id")).forEach((v) => counts[v.user_id] = (counts[v.user_id] || 0) + 1);
+      shell(box(`Users (${users.length})`, `<form id="uq" class="adm-search"><input type="text" name="q" value="${esc(term)}" placeholder="Search usernames..."><button class="btn">Search</button></form>
+        <table class="adm-table"><tr><th></th><th>User</th><th>Joined</th><th>Videos</th><th>Status</th><th>Actions</th></tr>
+        ${users.map((u) => `<tr class="${u.banned ? "row-banned" : ""}"><td>${avatar(u, "xs")}</td><td>${userLink(u.username)}${badges(u)}</td><td>${ago(u.created_at)}</td><td>${counts[u.id] || 0}</td>
+          <td>${u.banned ? `<span class="small">Banned${u.ban_reason ? ": " + esc(u.ban_reason) : ""}</span>` : "OK"}</td>
+          <td class="nowrap">${u.is_owner || u.id === me.id ? `<span class="small">&mdash;</span>` : `
+            <button class="btn btn-s ${u.banned ? "" : "btn-red"}" data-ban="${u.id}">${u.banned ? "Unban" : "Ban"}</button>
+            <button class="btn btn-s" data-ver="${u.id}">${u.verified ? "Unverify" : "Verify"}</button>
+            <button class="btn btn-s" data-ren="${u.id}">Rename</button>
+            ${isOwner() && !u.banned ? `<button class="btn btn-s" data-adm="${u.id}">${u.is_admin ? "Remove admin" : "Make admin"}</button>` : ""}`}</td></tr>`).join("")}</table>`));
+      const byId = Object.fromEntries(users.map((u) => [u.id, u]));
+      document.getElementById("uq").onsubmit = (e) => { e.preventDefault(); sessionStorage.setItem("ut_admin_q", e.target.q.value.trim()); reload(); };
+      $content.querySelectorAll("[data-ban]").forEach((b) => b.onclick = async () => { try { if (await banFlow(byId[b.dataset.ban])) reload(); } catch (e) { err(e); } });
+      $content.querySelectorAll("[data-ver]").forEach((b) => b.onclick = async () => {
+        const u = byId[b.dataset.ver]; const { error } = await sb.rpc("admin_set_verified", { target: u.id, on_: !u.verified });
+        if (error) err(error); else reload();
+      });
+      $content.querySelectorAll("[data-ren]").forEach((b) => b.onclick = async () => { try { if (await renameFlow(byId[b.dataset.ren])) reload(); } catch (e) { err(e); } });
+      $content.querySelectorAll("[data-adm]").forEach((b) => b.onclick = async () => {
+        const u = byId[b.dataset.adm];
+        if (!confirm(u.is_admin ? `Take admin away from ${u.username}?` : `Make ${u.username} an admin? They'll be able to ban users and remove videos.`)) return;
+        const { error } = await sb.rpc("admin_set_admin", { target: u.id, make_admin: !u.is_admin });
+        if (error) err(error); else reload();
+      });
+      return;
+    }
+
+    if (tab === "videos") {
+      const vids = need(await sb.from("video_list").select("*").order("created_at", { ascending: false }).limit(200));
+      shell(box(`Videos (${vids.length})`, `<table class="adm-table"><tr><th></th><th>Title</th><th>Uploader</th><th>Views</th><th>Added</th><th>Actions</th></tr>
+        ${vids.map((v) => `<tr><td>${thumb(v, "xs")}</td><td><a href="#watch/${enc(v.id)}">${esc(truncate(v.title, 50))}</a>${v.featured ? ` <span class="badge b-admin">FEATURED</span>` : ""}</td>
+          <td>${userLink(v.username)}</td><td>${commas(v.views)}</td><td>${ago(v.created_at)}</td>
+          <td class="nowrap"><button class="btn btn-s" data-feat="${esc(v.id)}">${v.featured ? "Unfeature" : "Feature"}</button>
+          <button class="btn btn-s btn-red" data-rmv="${esc(v.id)}">Remove</button></td></tr>`).join("")}</table>`));
+      const byId = Object.fromEntries(vids.map((v) => [v.id, v]));
+      $content.querySelectorAll("[data-feat]").forEach((b) => b.onclick = async () => {
+        const v = byId[b.dataset.feat]; const { error } = await sb.rpc("admin_set_featured", { vid: v.id, on_: !v.featured });
+        if (error) err(error); else reload();
+      });
+      $content.querySelectorAll("[data-rmv]").forEach((b) => b.onclick = async () => {
+        if (!confirm(`Remove "${byId[b.dataset.rmv].title}"?`)) return;
+        try { await deleteVideo(byId[b.dataset.rmv]); flash("Video removed.", "good"); reload(); } catch (e) { err(e); }
+      });
+      return;
+    }
+
+    if (tab === "comments") {
+      const cs = need(await sb.from("comments").select("*, profiles(username, avatar_path), videos(title)").order("created_at", { ascending: false }).limit(200));
+      shell(box(`Latest Comments (${cs.length})`, cs.map((c) => `<div class="comment">${avatar(c.profiles || {}, "sm")}<div class="grow">
+          <div class="c-head">${userLink(c.profiles ? c.profiles.username : "?")} on <a href="#watch/${enc(c.video_id)}">${esc(truncate(c.videos ? c.videos.title : "?", 50))}</a>
+          <span class="vmeta">(${ago(c.created_at)})</span><button class="btn btn-s btn-red right" data-delc="${c.id}">Delete</button></div>
+          <div class="c-body">${esc(c.body)}</div></div></div>`).join("") || `<div class="empty">No comments yet.</div>`));
+      $content.querySelectorAll("[data-delc]").forEach((b) => b.onclick = async () => {
+        const { error } = await sb.from("comments").delete().eq("id", b.dataset.delc);
+        if (error) err(error); else reload();
+      });
+      return;
+    }
+
+    if (tab === "site") {
+      const s = need(await sb.from("site_settings").select("*").eq("id", 1).maybeSingle()) || { announcement: "" };
+      shell(box("Site Settings", `<form id="sset" class="form-box wide flat"><label>Announcement banner <span class="small">(shown at the top of every page; leave empty to hide)</span></label>
+        <input type="text" name="ann" maxlength="300" value="${esc(s.announcement)}"><button class="btn btn-upload btn-big">Save</button></form>`));
+      document.getElementById("sset").onsubmit = async (e) => {
+        e.preventDefault();
+        const { error } = await sb.from("site_settings").update({ announcement: e.target.ann.value.trim() }).eq("id", 1);
+        if (error) err(error); else { flash("Saved.", "good"); loadAnnouncement(); }
+      };
+      return;
+    }
+    notFound();
+  };
+
   function notFound() {
     setContent(`<div class="box errorbox"><h2>Oops! (404)</h2><p>This page isn't available.</p><p><a href="#home">Go back home</a></p></div>`);
   }
@@ -470,8 +820,9 @@
     document.querySelectorAll("#navtabs .tab").forEach((t) => t.classList.toggle("on", t.dataset.tab === name));
     const page = pages[name];
     if (!page) return notFound();
-    const titles = { home: "Watch the Unknown", browse: "Videos", upload: "Upload", login: "Sign In", signup: "Sign Up", account: "My Account", subscriptions: "Subscriptions" };
+    const titles = { home: "Watch the Unknown", browse: "Videos", upload: "Upload", login: "Sign In", signup: "Sign Up", account: "My Account", subscriptions: "Subscriptions", admin: "Admin Panel" };
     document.title = `unkn0wntube - ${titles[name] || parts[1] || "Watch the Unknown"}`;
+    $content.classList.add("busy");
     try {
       await page(...parts.slice(1));
       if (name === "watch") { const t = document.querySelector(".watch-title"); if (t) document.title = t.textContent + " - unkn0wntube"; }
@@ -479,6 +830,7 @@
       console.error(e);
       setContent(`<div class="box errorbox"><h2>Something went wrong</h2><p>${esc(e.message || e)}</p><p><a href="#home">Go back home</a></p></div>`);
     }
+    $content.classList.remove("busy");
   }
 
   async function start() {
@@ -494,7 +846,7 @@
     }
     sb = window.supabase.createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON_KEY);
     const { data } = await sb.auth.getSession();
-    await loadMe(data.session);
+    await Promise.all([loadMe(data.session), loadAnnouncement()]);
     renderUserbar();
     sb.auth.onAuthStateChange((event, session) => {
       if (event === "SIGNED_OUT" || event === "SIGNED_IN") setTimeout(async () => { await loadMe(session); renderUserbar(); }, 0);
