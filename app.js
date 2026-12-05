@@ -5,6 +5,33 @@
   const CFG = window.UT_CONFIG || {};
   const MAX_MB = 50; // Supabase free plan upload limit
   const CATEGORIES = ["Gaming", "Music", "Comedy", "Animation", "Sports", "Tech", "Vlogs", "Pets", "Other"];
+  // Icon set (simple line icons, coloured yellow by CSS).
+  const ICONS = {
+    home: "M3 11l9-8 9 8 M5 10v10h5v-6h4v6h5V10",
+    videos: "M3 5h18v14H3z M10 9l5 3-5 3z",
+    subs: "M4 8h16v12H4z M6 5h12 M8 2h8 M10 11l4 2.5-4 2.5z",
+    upload: "M12 16V4 M7 9l5-5 5 5 M4 20h16",
+    user: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M4 21c1-4 4-6 8-6s7 2 8 6",
+    heart: "M12 20s-7-4.5-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.5-7 10-7 10z",
+    share: "M14 4h6v6 M20 4l-9 9 M18 14v6H4V6h6",
+    flag: "M5 21V4 M5 4h12l-2 4 2 4H5",
+    edit: "M4 20h4L19 9l-4-4L4 16z M14 6l4 4",
+    trash: "M4 7h16 M9 7V4h6v3 M6 7l1 13h10l1-13",
+    shield: "M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z",
+    search: "M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14z M16 16l5 5",
+    menu: "M4 6h16 M4 12h16 M4 18h16",
+    star: "M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z",
+    signout: "M15 4h4v16h-4 M10 8l-4 4 4 4 M6 12h10",
+    fire: "M12 3c1 4 5 5 5 10a5 5 0 0 1-10 0c0-3 2-4 2-6 1 1 2 2 3 2 0-2-1-4 0-6z",
+    clock: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M12 7v5l3 3",
+    tag: "M3 12V3h9l9 9-9 9z M7.5 7.5h.01",
+    eye: "M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z",
+    gear: "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z M19 12h2 M3 12h2 M12 3v2 M12 19v2 M5.6 5.6L7 7 M17 17l1.4 1.4 M5.6 18.4L7 17 M17 7l1.4-1.4",
+    chat: "M4 5h16v11H9l-5 4z",
+    megaphone: "M3 10v4h3l7 5V5L6 10z M17 9a4 4 0 0 1 0 6",
+    check: "M5 12l5 5 9-10",
+  };
+  const icon = (name, cls = "") => `<svg class="ic ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ICONS[name]}"/></svg>`;
   const $content = document.getElementById("content");
   const $flash = document.getElementById("flash");
   let sb = null;
@@ -99,14 +126,14 @@
     return `<a href="#watch/${enc(v.id)}" class="thumb ${size}">` +
       (v.thumb_path ? `<img src="${esc(mediaUrl("thumbs", v.thumb_path))}" alt="" loading="lazy">` : `<span class="nothumb">&#9654;</span>`) +
       (v.duration ? `<span class="dur">${dur(v.duration)}</span>` : "") +
-      (v.featured ? `<span class="feat">&#9733; Featured</span>` : "") + `</a>`;
+      (v.featured ? `<span class="feat">FEATURED</span>` : "") + `</a>`;
   }
   const userLink = (name) => `<a href="#user/${enc(name)}">${esc(name)}</a>`;
   function videoCell(v) {
-    return `<div class="vcell">${thumb(v)}
-      <div class="vtitle"><a href="#watch/${enc(v.id)}" title="${esc(v.title)}">${esc(truncate(v.title, 48))}</a></div>
-      <div class="vmeta">${commas(v.views)} views &middot; ${ago(v.created_at)}</div>
-      <div class="vmeta">${userLink(v.username)}${v.verified ? ` <span class="verified">&#10004;</span>` : ""}</div>${stars(v.rating)}</div>`;
+    return `<div class="vcell">${thumb(v)}<div class="vcell-info">${avatar(v, "sm")}<div class="grow">
+      <div class="vtitle"><a href="#watch/${enc(v.id)}" title="${esc(v.title)}">${esc(truncate(v.title, 60))}</a></div>
+      <div class="vmeta">${userLink(v.username)}${v.verified ? ` <span class="verified">&#10004;</span>` : ""}</div>
+      <div class="vmeta">${commas(v.views)} views &middot; ${ago(v.created_at)}</div>${stars(v.rating)}</div></div></div>`;
   }
   function videoRow(v) {
     return `<div class="vrow">${thumb(v)}<div class="vrow-info">
@@ -180,17 +207,53 @@
   function renderUserbar() {
     const ub = document.getElementById("userbar");
     ub.innerHTML = me
-      ? `${avatar(me, "xs")} <b>${userLink(me.username)}</b>${badges(me)} | <a href="#subscriptions">Subscriptions</a> | <a href="#account">Account</a>` +
-        (isAdmin() ? ` | <a href="#admin" class="admin-link">Admin Panel</a>` : "") + ` | <button class="linkbtn" id="signout">Sign Out</button>`
-      : `<a href="#signup"><b>Sign Up</b></a> | <a href="#login">Sign In</a>`;
-    on("signout", "onclick", async () => { await sb.auth.signOut(); me = null; renderUserbar(); go("#home"); });
+      ? `<a href="#upload" class="iconbtn" title="Upload">${icon("upload")}</a>` +
+        (isAdmin() ? `<a href="#admin" class="iconbtn" title="Admin Panel">${icon("shield")}</a>` : "") +
+        `<div class="me-menu"><button class="me-btn" id="mebtn">${avatar(me, "sm").replace(/^<a [^>]*>/, "<span class=\"avatar sm\">").replace(/<\/a>$/, "</span>")}</button>
+         <div class="me-drop" id="medrop"><div class="me-head">${avatar(me)}<div><b>${esc(me.username)}</b>${badges(me)}</div></div>
+         <a href="#user/${enc(me.username)}">${icon("user")} Your channel</a>
+         <a href="#account">${icon("gear")} Account settings</a>
+         ${isAdmin() ? `<a href="#admin">${icon("shield")} Admin Panel</a>` : ""}
+         <button id="signout">${icon("signout")} Sign out</button></div></div>`
+      : `<a href="#login" class="signin-btn">${icon("user")} Sign in</a>`;
+    on("signout", "onclick", async () => { await sb.auth.signOut(); me = null; renderUserbar(); renderSidebar(); go("#home"); });
+    on("mebtn", "onclick", (e) => { e.stopPropagation(); document.getElementById("medrop").classList.toggle("open"); });
+    renderSidebar();
     document.getElementById("banbar").innerHTML = me && me.banned
       ? `<div class="banbar">Your account has been banned${me.ban_reason ? `: <b>${esc(me.ban_reason)}</b>` : "."} You can still watch videos.</div>` : "";
   }
+  function renderSidebar() {
+    const link = (tab, href, ic, label) => `<a href="${href}" data-tab="${tab}" class="side-link">${icon(ic)}<span>${label}</span></a>`;
+    document.getElementById("sidebar").innerHTML =
+      link("home", "#home", "home", "Home") +
+      link("browse", "#browse", "videos", "Videos") +
+      link("popular", "#browse/views", "fire", "Most Viewed") +
+      link("subscriptions", "#subscriptions", "subs", "Subscriptions") +
+      `<hr>` +
+      (me ? link("user", "#user/" + enc(me.username), "user", "Your channel") +
+            link("favorites", "#user/" + enc(me.username) + "/favorites", "heart", "Favorites") +
+            link("upload", "#upload", "upload", "Upload") : `<div class="side-cta">Sign in to upload, rate, comment and subscribe.<a href="#login" class="signin-btn">${icon("user")} Sign in</a></div>`) +
+      (isAdmin() ? link("admin", "#admin", "shield", "Admin Panel") : "") +
+      `<hr><div class="side-h">Explore</div>` +
+      CATEGORIES.map((c) => `<a href="#browse/recent/1/${enc(c)}" data-cat="${esc(c)}" class="side-link">${icon("tag")}<span>${esc(c)}</span></a>`).join("") +
+      `<hr><div class="side-foot">unkn0wntube &copy; ${new Date().getFullYear()}</div>`;
+    markSidebar();
+  }
+  function markSidebar() {
+    const h = location.hash.replace(/^#\/?/, "") || "home";
+    const parts = h.split("/").map((p) => { try { return decodeURIComponent(p); } catch (_) { return p; } });
+    let tab = parts[0];
+    if (tab === "browse" && parts[1] === "views" && !parts[3]) tab = "popular";
+    if (tab === "browse" && parts[3]) tab = "";
+    if (tab === "user" && me && parts[1] === me.username) tab = parts[2] === "favorites" ? "favorites" : "user";
+    document.querySelectorAll("#sidebar [data-tab]").forEach((a) => a.classList.toggle("on", a.dataset.tab === tab));
+    document.querySelectorAll("#sidebar [data-cat]").forEach((a) => a.classList.toggle("on", parts[0] === "browse" && a.dataset.cat === parts[3]));
+  }
+
   async function loadAnnouncement() {
     const { data } = await sb.from("site_settings").select("announcement").eq("id", 1).maybeSingle();
     const a = data && data.announcement;
-    document.getElementById("announce").innerHTML = a ? `<div class="announce">&#128227; ${esc(a)}</div>` : "";
+    document.getElementById("announce").innerHTML = a ? `<div class="announce">${icon("megaphone")} <span>${esc(a)}</span></div>` : "";
   }
   async function loadMe(session) {
     if (!session) { me = null; return; }
@@ -223,12 +286,12 @@
       <div class="small center">Already a member? <a href="#login">Sign in</a></div></div>`;
     setContent(`<div class="cols"><div class="main">
       ${catChips()}
-      ${featured.length ? box("Featured Videos", grid(featured), "", "featured-box") : ""}
-      ${box("Recently Added", grid(need(recent), 4, `No videos yet! <a href="#upload">Be the first to upload one.</a>`), ` <a href="#browse" class="more">see all &raquo;</a>`)}
+      ${featured.length ? box(`${icon("star", "fill")} Featured`, grid(featured), "", "featured-box") : ""}
+      ${box(`${icon("clock")} Recently Added`, grid(need(recent), 4, `No videos yet! <a href="#upload">Be the first to upload one.</a>`), ` <a href="#browse" class="more">see all &raquo;</a>`)}
       </div><div class="side">${welcome}
-      ${box("Most Viewed", need(popular).map(mini).join("") || `<div class="empty">Nothing here yet.</div>`)}
-      ${box("Top Channels", topCh.map((p) => `<div class="chan-row">${avatar(p, "sm")}<div>${userLink(p.username)}${badges(p)}<div class="vmeta">${subCount[p.id] || 0} subscribers</div></div></div>`).join("") || `<div class="empty">No channels yet.</div>`)}
-      <div class="box stats"><div class="box-h">Site Stats</div><div><b>${commas(vc.count)}</b> videos</div><div><b>${commas(uc.count)}</b> members</div></div>
+      ${box(`${icon("fire")} Most Viewed`, need(popular).map(mini).join("") || `<div class="empty">Nothing here yet.</div>`)}
+      ${box(`${icon("star")} Top Channels`, topCh.map((p) => `<div class="chan-row">${avatar(p, "sm")}<div>${userLink(p.username)}${badges(p)}<div class="vmeta">${subCount[p.id] || 0} subscribers</div></div></div>`).join("") || `<div class="empty">No channels yet.</div>`)}
+      <div class="box stats"><div class="box-h">${icon("eye")} Site Stats</div><div><b>${commas(vc.count)}</b> videos</div><div><b>${commas(uc.count)}</b> members</div></div>
       </div></div>`);
   };
 
@@ -307,26 +370,25 @@
     }).join("");
     const tags = v.tags ? `<div class="tags">Tags: ${v.tags.replace(/,/g, " ").split(/\s+/).filter(Boolean).map((t) => `<a href="#search/${enc(t)}">${esc(t)}</a>`).join(" ")}</div>` : "";
     const subBtn = !mineVid ? `<button class="btn ${subscribed ? "" : "btn-sub"}" id="subbtn">${subscribed ? "Unsubscribe" : "Subscribe"}</button>` : "";
-    const adminTools = isAdmin() ? `<div class="box admin-tools"><div class="box-h">&#128737; Admin Tools</div>
+    const adminTools = isAdmin() ? `<div class="box admin-tools"><div class="box-h">${icon("shield")} Admin Tools</div>
         <button class="btn" id="a-feat">${v.featured ? "Unfeature" : "Feature on homepage"}</button>
         <button class="btn btn-red" id="a-del">Remove video</button>
         ${!mineVid && !up.is_owner ? `<button class="btn btn-red" id="a-ban">${up.banned ? "Unban" : "Ban"} ${esc(v.username)}</button>` : ""}</div>` : "";
 
-    setContent(`<h1 class="watch-title">${esc(v.title)}</h1>
-      <div class="cols"><div class="main watch-main">
+    setContent(`<div class="cols"><div class="main watch-main"><h1 class="watch-title">${esc(v.title)}</h1>
         <div class="player"><video controls autoplay preload="metadata" ${v.thumb_path ? `poster="${esc(mediaUrl("thumbs", v.thumb_path))}"` : ""} src="${esc(mediaUrl("videos", v.video_path))}">Your browser can't play this video.</video></div>
         <div class="actions box">
           <div class="rate">${rateHtml}<div class="small">${stars(v.rating)} ${v.rating_count} rating${v.rating_count === 1 ? "" : "s"}</div></div>
-          <div class="views">${commas(v.views)} <span class="small">views</span></div>
+          <div class="views">${icon("eye")} ${commas(v.views)} <span class="small">views</span></div>
         </div>
         <div class="action-bar">
-          <button class="tbtn ${faved ? "on" : ""}" id="favbtn">&#9829; ${faved ? "Favorited" : "Favorite"} <span class="small">(${favC.count || 0})</span></button>
-          <button class="tbtn" id="sharebtn">&#128279; Share</button>
-          ${!mineVid ? `<button class="tbtn" id="reportbtn">&#9873; Report</button>` : ""}
-          ${mineVid ? `<button class="tbtn" id="editbtn">&#9998; Edit video</button>` : ""}
-          ${mineVid ? `<button class="tbtn" id="delbtn">&#128465; Delete</button>` : ""}
+          <button class="tbtn ${faved ? "on" : ""}" id="favbtn">${icon("heart", faved ? "fill" : "")} ${faved ? "Favorited" : "Favorite"} <span class="small">(${favC.count || 0})</span></button>
+          <button class="tbtn" id="sharebtn">${icon("share")} Share</button>
+          ${!mineVid ? `<button class="tbtn" id="reportbtn">${icon("flag")} Report</button>` : ""}
+          ${mineVid ? `<button class="tbtn" id="editbtn">${icon("edit")} Edit</button>` : ""}
+          ${mineVid ? `<button class="tbtn" id="delbtn">${icon("trash")} Delete</button>` : ""}
         </div>
-        <div class="box" id="comments"><div class="box-h">Comments &amp; Responses (${cs.length})</div>${commentForm}${commentsHtml || `<div class="empty">No comments yet. Be the first!</div>`}</div>
+        <div class="box" id="comments"><div class="box-h">${icon("chat")} Comments (${cs.length})</div>${commentForm}${commentsHtml || `<div class="empty">No comments yet. Be the first!</div>`}</div>
       </div><div class="side">
         <div class="box uploader">
           <div class="up-head">${avatar(up)}<div>From: <a href="#user/${enc(v.username)}"><b>${esc(v.username)}</b></a>${badges(up)}<br>
@@ -337,7 +399,7 @@
           <div class="urlbox">URL <input readonly value="${esc(location.href)}" onclick="this.select()"></div>
         </div>
         ${adminTools}
-        ${box("Related Videos", relSorted.map(mini).join("") || `<div class="empty">No other videos yet.</div>`)}
+        ${box("Up next", relSorted.map(mini).join("") || `<div class="empty">No other videos yet.</div>`)}
       </div></div>`);
 
     const reload = () => route();
@@ -429,7 +491,7 @@
       : `<button class="btn ${subscribed ? "" : "btn-sub"}" id="subbtn">${subscribed ? "Unsubscribe" : "Subscribe"}</button>`;
     let adminBox = "";
     if (isAdmin() && !self && !user.is_owner) {
-      adminBox = box("&#128737; Admin Tools", `<div class="admin-tools">
+      adminBox = box(`${icon("shield")} Admin Tools`, `<div class="admin-tools">
         <button class="btn btn-red" id="a-ban">${user.banned ? "Unban" : "Ban"} user</button>
         <button class="btn" id="a-ver">${user.verified ? "Remove verified" : "Verify channel"}</button>
         <button class="btn" id="a-ren">Rename</button>
@@ -561,7 +623,7 @@
 
   pages.upload = async () => {
     if (!requireCanPost()) return;
-    setContent(`<div class="box form-box wide"><div class="box-h">&#11014; Video Upload</div>
+    setContent(`<div class="box form-box wide"><div class="box-h">${icon("upload")} Upload a video</div>
       <form id="uf"><label>Video File <span class="small">(max ${MAX_MB} MB &middot; mp4, webm, ogg, mov)</span></label>
       <div class="dropzone" id="drop"><input type="file" name="video" accept="video/mp4,video/webm,video/ogg,video/quicktime,.mp4,.webm,.ogv,.mov,.m4v" required>
       <div class="drop-hint">Drag a video here, or click to choose one</div></div>
@@ -678,7 +740,7 @@
     if (!isAdmin()) return setContent(`<div class="box errorbox"><h2>Admins only</h2><p>You need to be an admin to see this page.</p></div>`);
     const tabs = [["overview", "Overview"], ["reports", "Reports"], ["users", "Users"], ["videos", "Videos"], ["comments", "Comments"], ["site", "Site Settings"]];
     const nav = `<div class="subtabs">${tabs.map(([k, l]) => `<a href="#admin/${k}" class="${tab === k ? "on" : ""}">${l}</a>`).join("")}</div>`;
-    const shell = (inner) => setContent(`<h1 class="page-title">&#128737; Admin Panel <span class="small">signed in as ${esc(me.username)}${badges(me)}</span></h1>${nav}${inner}`);
+    const shell = (inner) => setContent(`<h1 class="page-title">${icon("shield")} Admin Panel <span class="small">signed in as ${esc(me.username)}${badges(me)}</span></h1>${nav}${inner}`);
     const reload = () => route();
     const err = (e) => flash(e.message || String(e), "bad");
 
@@ -714,7 +776,7 @@
           <ul class="rep-list">${g.reps.map((r) => `<li>${esc(r.reason)} <span class="vmeta">&mdash; ${esc(r.profiles ? r.profiles.username : "?")}, ${ago(r.created_at)}</span></li>`).join("")}</ul></div>
           <div class="adm-actions"><button class="btn btn-red" data-rmv="${esc(g.v.id)}">Remove video</button>
           <button class="btn" data-dismiss="${esc(g.v.id)}">Dismiss</button>
-          ${!g.v.uploader_banned ? `<button class="btn" data-banu="${esc(g.v.user_id)}">Ban uploader</button>` : ""}</div></div>`).join("") || `<div class="empty">&#127881; No open reports.</div>`));
+          ${!g.v.uploader_banned ? `<button class="btn" data-banu="${esc(g.v.user_id)}">Ban uploader</button>` : ""}</div></div>`).join("") || `<div class="empty">${icon("check")} No open reports.</div>`));
       $content.querySelectorAll("[data-rmv]").forEach((b) => b.onclick = async () => {
         if (!confirm("Remove this video?")) return;
         try { await deleteVideo(byId[b.dataset.rmv]); flash("Video removed.", "good"); reload(); } catch (e) { err(e); }
@@ -817,7 +879,9 @@
     const parts = (location.hash.replace(/^#\/?/, "") || "home").split("/").map((p) => { try { return decodeURIComponent(p); } catch (_) { return p; } });
     const name = parts[0];
     ageFlash();
-    document.querySelectorAll("#navtabs .tab").forEach((t) => t.classList.toggle("on", t.dataset.tab === name));
+    markSidebar();
+    document.body.classList.remove("nav-open");
+    const md = document.getElementById("medrop"); if (md) md.classList.remove("open");
     const page = pages[name];
     if (!page) return notFound();
     const titles = { home: "Watch the Unknown", browse: "Videos", upload: "Upload", login: "Sign In", signup: "Sign Up", account: "My Account", subscriptions: "Subscriptions", admin: "Admin Panel" };
@@ -834,6 +898,19 @@
   }
 
   async function start() {
+    document.getElementById("menubtn").innerHTML = icon("menu");
+    document.getElementById("searchbtn").innerHTML = icon("search");
+    document.querySelector("#logo .logo-mark").innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="1" y="3" width="22" height="18" rx="5" fill="#ffcc00"/><path d="M10 8.5l6 3.5-6 3.5z" fill="#1a1a1a"/></svg>`;
+    document.getElementById("menubtn").onclick = () => {
+      if (window.innerWidth <= 900) document.body.classList.toggle("nav-open");
+      else document.body.classList.toggle("nav-mini");
+    };
+    document.getElementById("scrim").onclick = () => document.body.classList.remove("nav-open");
+    document.addEventListener("click", (e) => {
+      const md = document.getElementById("medrop");
+      if (md && !e.target.closest(".me-menu")) md.classList.remove("open");
+    });
+    renderSidebar();
     document.getElementById("searchform").onsubmit = (e) => {
       e.preventDefault();
       const q = document.getElementById("q").value.trim();
