@@ -30,6 +30,17 @@
     chat: "M4 5h16v11H9l-5 4z",
     megaphone: "M3 10v4h3l7 5V5L6 10z M17 9a4 4 0 0 1 0 6",
     check: "M5 12l5 5 9-10",
+    moon: "M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z",
+    sun: "M12 17a5 5 0 1 0 0-10 5 5 0 0 0 0 10z M12 1v2 M12 21v2 M4.2 4.2l1.4 1.4 M18.4 18.4l1.4 1.4 M1 12h2 M21 12h2 M4.2 19.8l1.4-1.4 M18.4 5.6l1.4-1.4",
+    history: "M3 12a9 9 0 1 0 3-6.7 M3 4v5h5 M12 7v5l3 2",
+    later: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M12 7v5h4",
+    shuffle: "M16 3h5v5 M4 20L21 3 M21 16v5h-5 M15 15l6 6 M4 4l5 5",
+    trend: "M3 17l6-6 4 4 8-8 M15 7h6v6",
+    pin: "M9 3h6l-1 6 4 4H6l4-4z M12 13v8",
+    reply: "M9 14L4 9l5-5 M4 9h11a5 5 0 0 1 5 5v6",
+    theater: "M2 6h20v12H2z",
+    keyboard: "M3 6h18v12H3z M7 10h.01 M11 10h.01 M15 10h.01 M7 14h10",
+    image: "M4 5h16v14H4z M4 15l4-4 4 4 3-3 5 5 M15 9h.01",
   };
   const icon = (name, cls = "") => `<svg class="ic ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ICONS[name]}"/></svg>`;
   const $content = document.getElementById("content");
@@ -59,6 +70,36 @@
   const mediaUrl = (bucket, path) => path ? sb.storage.from(bucket).getPublicUrl(path).data.publicUrl : "";
   const shuffle = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
   const isAdmin = () => !!(me && me.is_admin && !me.banned);
+  const store = {
+    get(k, d) { try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch (_) { return d; } },
+    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (_) {} },
+  };
+  const laterList = () => store.get("ut_later", []);
+  const inLater = (id) => laterList().includes(id);
+  function toggleLater(id) {
+    const l = laterList(), has = l.includes(id);
+    store.set("ut_later", has ? l.filter((x) => x !== id) : [id].concat(l).slice(0, 300));
+    return !has;
+  }
+  function addHistory(id) {
+    const h = store.get("ut_history", []).filter((x) => x.id !== id);
+    h.unshift({ id, at: Date.now() });
+    store.set("ut_history", h.slice(0, 300));
+  }
+  // Escape text, then turn links and timestamps (1:23 or 1:02:03) into clickable links.
+  function richText(text) {
+    return esc(text).split(/(https?:\/\/[^\s<]+)/g).map((part, i) => {
+      if (i % 2) return `<a href="${part}" target="_blank" rel="noopener nofollow ugc">${part}</a>`;
+      return part.replace(/\b(?:(\d{1,2}):)?(\d{1,2}):(\d{2})\b/g, (m, h, mm, ss) =>
+        +ss < 60 ? `<a class="ts" data-ts="${(+h || 0) * 3600 + (+mm) * 60 + (+ss)}">${m}</a>` : m);
+    }).join("");
+  }
+  async function fetchVideosInOrder(ids) {
+    if (!ids.length) return [];
+    const rows = need(await sb.from("video_list").select("*").in("id", ids.slice(0, 150)));
+    const byId = Object.fromEntries(rows.map((r) => [r.id, r]));
+    return ids.map((i) => byId[i]).filter(Boolean);
+  }
   const isOwner = () => !!(me && me.is_owner);
 
   let flashAt = 0;
@@ -227,9 +268,12 @@
     document.getElementById("sidebar").innerHTML =
       link("home", "#home", "home", "Home") +
       link("browse", "#browse", "videos", "Videos") +
-      link("popular", "#browse/views", "fire", "Most Viewed") +
+      link("trending", "#trending", "trend", "Trending") +
       link("subscriptions", "#subscriptions", "subs", "Subscriptions") +
-      `<hr>` +
+      link("random", "#random", "shuffle", "Random video") +
+      `<hr><div class="side-h">You</div>` +
+      link("history", "#history", "history", "History") +
+      link("later", "#later", "later", "Watch later") +
       (me ? link("user", "#user/" + enc(me.username), "user", "Your channel") +
             link("favorites", "#user/" + enc(me.username) + "/favorites", "heart", "Favorites") +
             link("upload", "#upload", "upload", "Upload") : `<div class="side-cta">Sign in to upload, rate, comment and subscribe.<a href="#login" class="signin-btn">${icon("user")} Sign in</a></div>`) +
@@ -243,7 +287,6 @@
     const h = location.hash.replace(/^#\/?/, "") || "home";
     const parts = h.split("/").map((p) => { try { return decodeURIComponent(p); } catch (_) { return p; } });
     let tab = parts[0];
-    if (tab === "browse" && parts[1] === "views" && !parts[3]) tab = "popular";
     if (tab === "browse" && parts[3]) tab = "";
     if (tab === "user" && me && parts[1] === me.username) tab = parts[2] === "favorites" ? "favorites" : "user";
     document.querySelectorAll("#sidebar [data-tab]").forEach((a) => a.classList.toggle("on", a.dataset.tab === tab));
@@ -339,6 +382,7 @@
     }
     const v = need(await sb.from("video_list").select("*").eq("id", id).maybeSingle());
     if (!v) return notFound();
+    addHistory(id);
     const [comments, related, subsC, upC, mine, sub, fav, favC, uploader] = await Promise.all([
       sb.from("comments").select("*, profiles(username, avatar_path, is_owner, is_admin, verified, banned)").eq("video_id", id).order("created_at", { ascending: false }).limit(200),
       sb.from("video_list").select("*").neq("id", id).order("created_at", { ascending: false }).limit(40),
@@ -362,12 +406,29 @@
     const commentForm = me && !me.banned
       ? `<form class="comment-form" id="cform">${avatar(me, "sm")}<div class="grow"><textarea name="body" maxlength="500" rows="3" placeholder="Leave a comment..." required></textarea><button class="btn">Post Comment</button></div></form>`
       : me ? "" : `<div class="small"><a href="#login" data-next>Sign in</a> or <a href="#signup">Sign up</a> to post a comment.</div>`;
-    const commentsHtml = cs.map((c) => {
+    const canPost = me && !me.banned;
+    const tops = cs.filter((c) => !c.parent_id);
+    const repliesOf = (cid) => cs.filter((c) => c.parent_id === cid).sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
+    if (v.pinned_comment) tops.sort((a, b) => (b.id === v.pinned_comment) - (a.id === v.pinned_comment));
+    const renderComment = (c, isReply) => {
       const p = c.profiles || { username: "?" };
-      const del = me && (me.id === c.user_id || mineVid || isAdmin())
-        ? `<button class="linkbtn small right" data-delc="${c.id}">remove</button>` : "";
-      return `<div class="comment">${avatar(p, "sm")}<div class="grow"><div class="c-head"><a href="#user/${enc(p.username)}"><b>${esc(p.username)}</b></a>${badges(p)} <span class="vmeta">(${ago(c.created_at)})</span>${del}</div><div class="c-body">${esc(c.body)}</div></div></div>`;
-    }).join("");
+      const pinned = !isReply && c.id === v.pinned_comment;
+      const acts = [];
+      if (!isReply && canPost) acts.push(`<button data-reply="${c.id}">${icon("reply")} Reply</button>`);
+      if (!isReply && mineVid) acts.push(`<button data-pin="${c.id}">${icon("pin")} ${pinned ? "Unpin" : "Pin"}</button>`);
+      if (me && (me.id === c.user_id || mineVid || isAdmin())) acts.push(`<button data-delc="${c.id}">${icon("trash")} Remove</button>`);
+      const reps = isReply ? "" : repliesOf(c.id);
+      return `<div class="comment ${pinned ? "pinned" : ""}">${avatar(p, isReply ? "xs" : "sm")}<div class="grow">
+        ${pinned ? `<div class="pin-label">${icon("pin")} Pinned by ${esc(v.username)}</div>` : ""}
+        <div class="c-head"><a href="#user/${enc(p.username)}"><b>${esc(p.username)}</b></a>${badges(p)} <span class="vmeta">(${ago(c.created_at)})</span></div>
+        <div class="c-body">${richText(c.body)}</div>
+        ${acts.length ? `<div class="c-actions">${acts.join("")}</div>` : ""}
+        <div class="reply-slot" id="rs-${c.id}"></div>
+        ${reps && reps.length ? `<div class="replies">${reps.map((r) => renderComment(r, true)).join("")}</div>` : ""}</div></div>`;
+    };
+    const commentsHtml = tops.map((c) => renderComment(c, false)).join("");
+    const autoplayOn = store.get("ut_autoplay", true);
+    const later = inLater(id);
     const tags = v.tags ? `<div class="tags">Tags: ${v.tags.replace(/,/g, " ").split(/\s+/).filter(Boolean).map((t) => `<a href="#search/${enc(t)}">${esc(t)}</a>`).join(" ")}</div>` : "";
     const subBtn = !mineVid ? `<button class="btn ${subscribed ? "" : "btn-sub"}" id="subbtn">${subscribed ? "Unsubscribe" : "Subscribe"}</button>` : "";
     const adminTools = isAdmin() ? `<div class="box admin-tools"><div class="box-h">${icon("shield")} Admin Tools</div>
@@ -375,14 +436,21 @@
         <button class="btn btn-red" id="a-del">Remove video</button>
         ${!mineVid && !up.is_owner ? `<button class="btn btn-red" id="a-ban">${up.banned ? "Unban" : "Ban"} ${esc(v.username)}</button>` : ""}</div>` : "";
 
-    setContent(`<div class="cols"><div class="main watch-main"><h1 class="watch-title">${esc(v.title)}</h1>
-        <div class="player"><video controls autoplay preload="metadata" ${v.thumb_path ? `poster="${esc(mediaUrl("thumbs", v.thumb_path))}"` : ""} src="${esc(mediaUrl("videos", v.video_path))}">Your browser can't play this video.</video></div>
+    setContent(`<div class="cols watch-layout"><div class="main watch-main"><h1 class="watch-title">${esc(v.title)}</h1>
+        <div class="player"><video id="player" controls autoplay preload="metadata" ${v.thumb_path ? `poster="${esc(mediaUrl("thumbs", v.thumb_path))}"` : ""} src="${esc(mediaUrl("videos", v.video_path))}">Your browser can't play this video.</video></div>
+        <div class="player-tools">
+          <button class="tbtn" id="theaterbtn" title="Theater mode (t)">${icon("theater")} ${document.body.classList.contains("theater") ? "Default view" : "Theater mode"}</button>
+          <label class="switch" title="Play the next video automatically"><input type="checkbox" id="autoplay" ${autoplayOn ? "checked" : ""}> Autoplay</label>
+          <label class="switch">Speed <select id="speed" class="tbtn">${[0.5, 0.75, 1, 1.25, 1.5, 2].map((r) => `<option value="${r}" ${r === store.get("ut_speed", 1) ? "selected" : ""}>${r}x</option>`).join("")}</select></label>
+          <button class="tbtn" id="keysbtn" title="Keyboard shortcuts">${icon("keyboard")} Shortcuts</button>
+        </div>
         <div class="actions box">
           <div class="rate">${rateHtml}<div class="small">${stars(v.rating)} ${v.rating_count} rating${v.rating_count === 1 ? "" : "s"}</div></div>
           <div class="views">${icon("eye")} ${commas(v.views)} <span class="small">views</span></div>
         </div>
         <div class="action-bar">
           <button class="tbtn ${faved ? "on" : ""}" id="favbtn">${icon("heart", faved ? "fill" : "")} ${faved ? "Favorited" : "Favorite"} <span class="small">(${favC.count || 0})</span></button>
+          <button class="tbtn ${later ? "on" : ""}" id="laterbtn">${icon("later")} ${later ? "Saved" : "Watch later"}</button>
           <button class="tbtn" id="sharebtn">${icon("share")} Share</button>
           ${!mineVid ? `<button class="tbtn" id="reportbtn">${icon("flag")} Report</button>` : ""}
           ${mineVid ? `<button class="tbtn" id="editbtn">${icon("edit")} Edit</button>` : ""}
@@ -395,7 +463,7 @@
           <span class="vmeta">${upC.count || 0} videos &middot; ${subsC.count || 0} subscribers</span></div></div>
           ${subBtn}
           <div class="added">Added: ${fmtDate(v.created_at)} &middot; <a href="#browse/recent/1/${enc(v.category)}">${esc(v.category)}</a></div>
-          <div class="desc">${esc(v.description || "No description.")}</div>${tags}
+          <div class="desc">${v.description ? richText(v.description) : "No description."}</div>${tags}
           <div class="urlbox">URL <input readonly value="${esc(location.href)}" onclick="this.select()"></div>
         </div>
         ${adminTools}
@@ -416,9 +484,53 @@
       if (error) flash("Couldn't post comment: " + error.message, "bad"); else reload();
     });
     $content.querySelectorAll("[data-delc]").forEach((b) => b.onclick = async () => {
+      if (!confirm("Remove this comment?")) return;
       const { error } = await sb.from("comments").delete().eq("id", b.dataset.delc);
       if (error) flash(error.message, "bad"); else reload();
     });
+    $content.querySelectorAll("[data-reply]").forEach((b) => b.onclick = () => {
+      const slot = document.getElementById("rs-" + b.dataset.reply);
+      if (slot.innerHTML) { slot.innerHTML = ""; return; }
+      slot.innerHTML = `<form class="reply-form"><textarea name="body" rows="2" maxlength="500" placeholder="Write a reply..." required></textarea><button class="btn btn-upload btn-s">Reply</button></form>`;
+      const form = slot.querySelector("form"); form.body.focus();
+      form.onsubmit = async (e) => {
+        e.preventDefault();
+        const body = form.body.value.trim(); if (!body) return;
+        const { error } = await sb.from("comments").insert({ video_id: id, body, parent_id: +b.dataset.reply });
+        if (error) flash("Couldn't post reply: " + error.message, "bad"); else reload();
+      };
+    });
+    $content.querySelectorAll("[data-pin]").forEach((b) => b.onclick = async () => {
+      const cid = +b.dataset.pin;
+      const { error } = await sb.from("videos").update({ pinned_comment: v.pinned_comment === cid ? null : cid }).eq("id", id);
+      if (error) flash(error.message, "bad"); else reload();
+    });
+    // player extras
+    const player = document.getElementById("player");
+    player.playbackRate = store.get("ut_speed", 1);
+    $content.querySelectorAll(".ts").forEach((a) => a.onclick = () => {
+      player.currentTime = +a.dataset.ts; player.play(); window.scrollTo({ top: 0, behavior: "smooth" });
+    });
+    on("speed", "onchange", (e) => { player.playbackRate = +e.target.value; store.set("ut_speed", +e.target.value); });
+    on("autoplay", "onchange", (e) => store.set("ut_autoplay", e.target.checked));
+    on("theaterbtn", "onclick", toggleTheater);
+    on("keysbtn", "onclick", showShortcuts);
+    on("laterbtn", "onclick", () => { const now = toggleLater(id); flash(now ? "Saved to Watch later." : "Removed from Watch later.", "good"); reload(); });
+    const next = relSorted[0];
+    player.onended = () => {
+      if (!next || !document.getElementById("autoplay").checked) return;
+      let n = 5;
+      const toast = document.createElement("div");
+      toast.className = "upnext-toast";
+      toast.innerHTML = `${thumb(next)}<div class="grow"><div class="small">Up next in <span class="count">${n}</span></div><b>${esc(truncate(next.title, 50))}</b>
+        <div style="margin-top:6px"><button class="btn btn-s" data-x>Cancel</button> <button class="btn btn-s btn-upload" data-go>Play now</button></div></div>`;
+      document.body.appendChild(toast);
+      const stop = () => { clearInterval(timer); toast.remove(); window.removeEventListener("hashchange", stop); };
+      const timer = setInterval(() => { n--; toast.querySelector(".count").textContent = n; if (n <= 0) { stop(); go("#watch/" + enc(next.id)); } }, 1000);
+      toast.querySelector("[data-x]").onclick = stop;
+      toast.querySelector("[data-go]").onclick = () => { stop(); go("#watch/" + enc(next.id)); };
+      window.addEventListener("hashchange", stop);
+    };
     on("subbtn", "onclick", () => toggleSub(v.user_id, subscribed));
     on("favbtn", "onclick", async () => {
       if (!requireCanPost()) return;
@@ -499,7 +611,8 @@
         ${user.banned ? `<div class="small">Ban reason: ${esc(user.ban_reason || "none given")}</div>` : ""}`);
     }
     const shown = tab === "favorites" ? favVids : vs;
-    setContent(`<div class="channel-banner">${avatar(user, "big")}
+    const bannerStyle = user.banner_path ? ` style="--banner:url('${esc(mediaUrl("avatars", user.banner_path))}')"` : "";
+    setContent(`<div class="channel-banner ${user.banner_path ? "has-img" : ""}"${bannerStyle}>${avatar(user, "big")}
       <div class="grow"><h1>${esc(user.username)}${badges(user)}</h1>
       <div class="vmeta">Joined ${fmtDate(user.created_at)} &middot; ${vs.length} videos &middot; ${commas(total)} video views &middot; ${subsC.count || 0} subscribers</div></div>${btn}</div>
       <div class="cols"><div class="side">${box("About " + esc(user.username), `<div class="desc">${esc(user.about || "This user has not written anything yet.")}</div>`)}${adminBox}</div>
@@ -532,6 +645,8 @@
     if (!requireLogin()) return;
     setContent(`<div class="box form-box wide"><div class="box-h">My Account &mdash; ${esc(me.username)}${badges(me)}</div>
       <form id="acc">
+      <label>Channel Banner</label>
+      <div class="banner-edit">${me.banner_path ? `<img src="${esc(mediaUrl("avatars", me.banner_path))}" alt="">` : ""}<input type="file" name="banner" accept="image/png,image/jpeg,image/webp"><div class="small">Wide images work best. It's cropped to 1280&times;256.</div></div>
       <label>Profile Picture</label>
       <div class="avatar-edit">${avatar(me, "big")}<div><input type="file" name="pic" accept="image/png,image/jpeg,image/webp,image/gif"><div class="small">Square images look best. It's resized to 160&times;160.</div></div></div>
       <label>About Me / Channel Description</label><textarea name="about" rows="5" maxlength="1000">${esc(me.about)}</textarea>
@@ -545,6 +660,14 @@
       try {
         if (me.banned) throw new Error("Banned accounts can't change their profile.");
         const upd = { about: f.about.value.trim() };
+        const ban = f.banner.files[0];
+        if (ban) {
+          const blob = await resizeImage(ban, 1280, 256);
+          const path = `${me.id}/banner_${Date.now()}.jpg`;
+          need(await sb.storage.from("avatars").upload(path, blob, { contentType: "image/jpeg" }));
+          if (me.banner_path) sb.storage.from("avatars").remove([me.banner_path]);
+          upd.banner_path = path;
+        }
         const pic = f.pic.files[0];
         if (pic) {
           const blob = await resizeImage(pic, 160);
@@ -564,13 +687,13 @@
     };
   };
 
-  function resizeImage(file, size) {
+  function resizeImage(file, w, h = w) {
     return new Promise((resolve, reject) => {
       const img = new Image(), url = URL.createObjectURL(file);
       img.onload = () => {
-        const c = document.createElement("canvas"); c.width = c.height = size;
-        const s = Math.min(img.width, img.height);
-        c.getContext("2d").drawImage(img, (img.width - s) / 2, (img.height - s) / 2, s, s, 0, 0, size, size);
+        const c = document.createElement("canvas"); c.width = w; c.height = h;
+        const scale = Math.max(w / img.width, h / img.height), sw = w / scale, sh = h / scale;
+        c.getContext("2d").drawImage(img, (img.width - sw) / 2, (img.height - sh) / 2, sw, sh, 0, 0, w, h);
         URL.revokeObjectURL(url);
         c.toBlob((b) => b ? resolve(b) : reject(new Error("Couldn't read that image")), "image/jpeg", 0.88);
       };
@@ -734,6 +857,83 @@
     });
   }
 
+  // ------------------------------------------------------------ history / watch later / trending / random
+  pages.history = async () => {
+    const h = store.get("ut_history", []);
+    const vids = await fetchVideosInOrder(h.map((x) => x.id));
+    const when = Object.fromEntries(h.map((x) => [x.id, x.at]));
+    setContent(`<h1 class="page-title list-head">${icon("history")} Watch history ${h.length ? `<button class="btn" id="clearh">${icon("trash")} Clear history</button>` : ""}</h1>
+      ${box(`${vids.length} video${vids.length === 1 ? "" : "s"} <span class="small">&nbsp;saved in this browser only</span>`,
+        vids.map((v) => videoRow(v).replace('<div class="vrow-info">', `<div class="vrow-info"><div class="small">Watched ${ago(when[v.id])}</div>`)
+          .replace(/<\/div><\/div>$/, `</div><button class="btn btn-s rm" data-rmh="${esc(v.id)}">Remove</button></div>`)).join("") || `<div class="empty">${icon("history")} Videos you watch will show up here.</div>`)}`);
+    on("clearh", "onclick", () => { if (confirm("Clear your whole watch history?")) { store.set("ut_history", []); route(); } });
+    $content.querySelectorAll("[data-rmh]").forEach((b) => b.onclick = () => { store.set("ut_history", store.get("ut_history", []).filter((x) => x.id !== b.dataset.rmh)); route(); });
+  };
+
+  pages.later = async () => {
+    const ids = laterList();
+    const vids = await fetchVideosInOrder(ids);
+    setContent(`<h1 class="page-title list-head">${icon("later")} Watch later ${vids.length ? `<a class="btn btn-upload" href="#watch/${enc(vids[0].id)}">${icon("videos")} Play first</a>` : ""}</h1>
+      ${box(`${vids.length} video${vids.length === 1 ? "" : "s"} <span class="small">&nbsp;saved in this browser only</span>`,
+        vids.map((v) => videoRow(v).replace(/<\/div><\/div>$/, `</div><button class="btn btn-s rm" data-rml="${esc(v.id)}">Remove</button></div>`)).join("")
+        || `<div class="empty">${icon("later")} Press "Watch later" under any video to save it here.</div>`)}`);
+    $content.querySelectorAll("[data-rml]").forEach((b) => b.onclick = () => { toggleLater(b.dataset.rml); route(); });
+  };
+
+  pages.trending = async () => {
+    const week = new Date(Date.now() - 7 * 86400000).toISOString();
+    let rows = need(await sb.from("video_list").select("*").gte("created_at", week).order("views", { ascending: false }).limit(30));
+    if (rows.length < 6) rows = need(await sb.from("video_list").select("*").order("views", { ascending: false }).limit(30));
+    // Score: views per hour since upload, with a little help for ratings and comments.
+    const score = (v) => (v.views + 3 * (v.comment_count || 0) + 2 * (v.rating_count || 0) * (v.rating || 0)) / Math.pow((Date.now() - new Date(v.created_at)) / 3600000 + 2, 0.8);
+    rows.sort((a, b) => score(b) - score(a));
+    setContent(`<h1 class="page-title">${icon("trend")} Trending</h1>` + box(`What people are watching this week`,
+      rows.map((v, i) => `<div class="trend-row"><div class="trend-n">#${i + 1}</div>${videoRow(v)}</div>`).join("") || `<div class="empty">Nothing trending yet.</div>`));
+  };
+
+  pages.random = async () => {
+    const { count } = await sb.from("videos").select("id", { count: "exact", head: true });
+    if (!count) return setContent(box("Random video", `<div class="empty">No videos yet.</div>`));
+    const r = Math.floor(Math.random() * count);
+    const pick = need(await sb.from("videos").select("id").order("created_at").range(r, r));
+    const v = pick[0] || need(await sb.from("videos").select("id").limit(1))[0];
+    location.replace("#watch/" + enc(v.id));
+  };
+
+  function toggleTheater() {
+    document.body.classList.toggle("theater");
+    store.set("ut_theater", document.body.classList.contains("theater"));
+    const b = document.getElementById("theaterbtn");
+    if (b) b.innerHTML = `${icon("theater")} ${document.body.classList.contains("theater") ? "Default view" : "Theater mode"}`;
+  }
+  function showShortcuts() {
+    const k = (key, what) => `<span class="kbd">${key}</span><span>${what}</span>`;
+    ask({ title: "Keyboard shortcuts", ok: "Got it", text: `<div class="shortcuts">
+      ${k("K / Space", "Play or pause")}${k("J", "Back 10 seconds")}${k("L", "Forward 10 seconds")}${k("&larr; / &rarr;", "Back / forward 5 seconds")}
+      ${k("&uarr; / &darr;", "Volume up / down")}${k("M", "Mute")}${k("F", "Fullscreen")}${k("T", "Theater mode")}${k("0-9", "Jump to 0%-90%")}
+      ${k("N", "Next video")}${k("/", "Search")}</div>` });
+  }
+  document.addEventListener("keydown", (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const tag = (e.target.tagName || "").toLowerCase();
+    if (["input", "textarea", "select"].includes(tag) || e.target.isContentEditable || document.querySelector(".modal-bg")) return;
+    if (e.key === "/") { e.preventDefault(); document.getElementById("q").focus(); return; }
+    const p = document.getElementById("player");
+    if (!p) return;
+    const k = e.key.toLowerCase();
+    const acts = {
+      " ": () => (p.paused ? p.play() : p.pause()), k: () => (p.paused ? p.play() : p.pause()),
+      j: () => (p.currentTime -= 10), l: () => (p.currentTime += 10),
+      arrowleft: () => (p.currentTime -= 5), arrowright: () => (p.currentTime += 5),
+      arrowup: () => (p.volume = Math.min(1, p.volume + 0.1)), arrowdown: () => (p.volume = Math.max(0, p.volume - 0.1)),
+      m: () => (p.muted = !p.muted), t: toggleTheater,
+      f: () => (document.fullscreenElement ? document.exitFullscreen() : p.requestFullscreen && p.requestFullscreen()),
+      n: () => { const nx = document.querySelector(".side .mini a"); if (nx) location.hash = nx.getAttribute("href"); },
+    };
+    if (/^[0-9]$/.test(k) && p.duration) { e.preventDefault(); p.currentTime = p.duration * (+k / 10); return; }
+    if (acts[k]) { e.preventDefault(); acts[k](); }
+  });
+
   // ------------------------------------------------------------ admin panel
   pages.admin = async (tab = "overview") => {
     if (!requireLogin()) return;
@@ -884,7 +1084,7 @@
     const md = document.getElementById("medrop"); if (md) md.classList.remove("open");
     const page = pages[name];
     if (!page) return notFound();
-    const titles = { home: "Watch the Unknown", browse: "Videos", upload: "Upload", login: "Sign In", signup: "Sign Up", account: "My Account", subscriptions: "Subscriptions", admin: "Admin Panel" };
+    const titles = { home: "Watch the Unknown", browse: "Videos", upload: "Upload", login: "Sign In", signup: "Sign Up", account: "My Account", subscriptions: "Subscriptions", admin: "Admin Panel", history: "History", later: "Watch later", trending: "Trending" };
     document.title = `HEVTUBE - ${titles[name] || parts[1] || "Watch the Unknown"}`;
     $content.classList.add("busy");
     try {
@@ -897,7 +1097,20 @@
     $content.classList.remove("busy");
   }
 
+  function paintThemeBtn() {
+    const dark = document.documentElement.classList.contains("dark");
+    const b = document.getElementById("themebtn");
+    b.innerHTML = icon(dark ? "sun" : "moon");
+    b.title = dark ? "Light mode" : "Dark mode";
+  }
   async function start() {
+    paintThemeBtn();
+    document.getElementById("themebtn").onclick = () => {
+      const dark = document.documentElement.classList.toggle("dark");
+      try { localStorage.setItem("ut_theme", dark ? "dark" : "light"); } catch (_) {}
+      paintThemeBtn();
+    };
+    if (store.get("ut_theater", false)) document.body.classList.add("theater");
     document.getElementById("menubtn").innerHTML = icon("menu");
     document.getElementById("searchbtn").innerHTML = icon("search");
     document.querySelector("#logo .logo-mark").innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="1" y="3" width="22" height="18" rx="5" fill="#ff8c00"/><path d="M10 8.5l6 3.5-6 3.5z" fill="#1a1a1a"/></svg>`;

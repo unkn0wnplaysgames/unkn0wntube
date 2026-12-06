@@ -13,6 +13,10 @@ It's a static site hosted free on GitHub Pages. Accounts, comments and video fil
 - Watch page with view counter, 5-star ratings, comments, related videos
 - Subscriptions feed, search, browse by most recent, most viewed or top rated
 - Categories, favorites, sharing, reporting, profile pictures, editing your own videos
+- Dark mode button (remembers your choice), Trending, Random video, watch History and Watch later (saved in your browser)
+- Theater mode, autoplay next video, playback speed, keyboard shortcuts (K, J, L, F, M, T, 0-9, N, /)
+- Comment replies, pinned comments, clickable timestamps and links in descriptions and comments
+- Channel banners
 - **Owner & admin tools**: the first account is the **owner**. The Admin Panel (top right when signed in) has:
   - **Reports**: videos people flagged; remove the video, dismiss, or ban the uploader
   - **Users**: ban / unban (optionally deleting all their videos), verify channels, rename, and (owner only) make or remove admins
@@ -24,7 +28,7 @@ It's a static site hosted free on GitHub Pages. Accounts, comments and video fil
 ## Setting up the database (one time)
 
 1. Make a free account at [supabase.com](https://supabase.com) and create a new project.
-2. In the project, open **SQL Editor**, paste in all of [`supabase/setup.sql`](supabase/setup.sql) and click **Run**. Then do the same with [`supabase/002_owner_tools.sql`](supabase/002_owner_tools.sql).
+2. In the project, open **SQL Editor**, paste in all of [`supabase/setup.sql`](supabase/setup.sql) and click **Run**. Then do the same with [`supabase/002_owner_tools.sql`](supabase/002_owner_tools.sql) and [`supabase/003_replies_pins_banners.sql`](supabase/003_replies_pins_banners.sql).
 3. Go to **Authentication > Sign In / Providers > Email** and turn off **Confirm email**. The free plan can only send a few emails an hour, so new users would get stuck otherwise.
 4. Click **Connect** (or **Project Settings > API**) and copy the **Project URL** and the **anon / publishable key** into [`config.js`](config.js). The anon key is meant to be public.
 5. Push. GitHub Pages serves the site from the `main` branch.
